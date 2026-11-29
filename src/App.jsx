@@ -394,143 +394,327 @@ function RugPullDetector({ pair }) {
   );
 }
 
-// One in-flight snapshot per browser tab. Server-side multi-user
-// stream sharing is deliberately not enabled in this private beta.
-let nexusSnapshotBusy = false;
+let nexusStreamBusy = false;
 
 function LiveCandleBeta({ pair }) {
   const [running, setRunning] = useState(false);
   const [bars, setBars] = useState([]);
-  const [notice, setNotice] = useState("");
-  const [received, setReceived] = useState(null);
+  const [status, setStatus] = useState("Feed stopped");
   const [identity, setIdentity] = useState("");
-  const [now, setNow] = useState(Date.now());
-  const identityRef = React.useRef("");
+  const [lastUpdate, setLastUpdate] = useState(null);
 
   React.useEffect(() => {
     if (!running) return;
+
+    if (nexusStreamBusy) {
+      setStatus("Close the other live chart first");
+      setRunning(false);
+      return;
+    }
+
+    nexusStreamBusy = true;
+
+    let socket;
     let cancelled = false;
-    let timer;
-    const controller = new AbortController();
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    async function snapshot() {
-      if (cancelled) return;
-      if (nexusSnapshotBusy) {
-        setNotice("Another chart is retrieving a snapshot. Close other live charts.");
-        setRunning(false);
-        return;
-      }
-      nexusSnapshotBusy = true;
+    let tokenIdentity = "";
+
+    setBars([]);
+    setIdentity("");
+    setLastUpdate(null);
+    setStatus("Connecting...");
+
+    async function connect() {
       try {
         const { data } = await supabase.auth.getSession();
-        if (!data.session?.access_token) throw new Error("Sign in again");
+        const token = data.session?.access_token;
+
         if (cancelled) return;
-        const response = await fetch(
-          "/api/live-candles?pair=" + encodeURIComponent(pair.pairAddress),
-          { headers: { Authorization: `Bearer ${data.session.access_token}` },
-            cache: "no-store", signal: controller.signal }
+
+        if (!token) {
+          throw new Error("Please sign in again");
+        }
+
+        const address = encodeURIComponent(pair.pairAddress);
+
+        socket = new WebSocket(
+          `wss://${window.location.host}/api/live-stream?pair=${address}`
         );
-        const result = await response.json();
-        if (!response.ok || !result.success) {
-          throw new Error(result.error || "Live snapshot unavailable");
-        }
-        if (cancelled) return;
-        const c = result.candle;
-        const bar = {
-          time: Date.parse(c.timestamp) / 1000,
-          open: Number(c.open), high: Number(c.high),
-          low: Number(c.low), close: Number(c.close),
-          closed: c.is_closed === true
+
+        socket.onopen = () => {
+          if (cancelled) return;
+
+          socket.send(JSON.stringify({
+            type: "auth",
+            token
+          }));
+
+          setStatus("Authenticating...");
         };
-        if (c.pair_address !== pair.pairAddress || c.timeframe !== "5m" ||
-            ![bar.time, bar.open, bar.high, bar.low, bar.close].every(Number.isFinite) ||
-            bar.low <= 0 || bar.low > Math.min(bar.open, bar.close) ||
-            bar.high < Math.max(bar.open, bar.close) ||
-            !c.token_address) throw new Error("Invalid candle data");
-        const age = Date.parse(result.received_at) - bar.time * 1000;
-        if (age < -30000 || age > 600000) throw new Error("Candle is stale");
-        if (identityRef.current && identityRef.current !== c.token_address) {
-          setBars([]);
-          throw new Error("Feed token changed; restart the chart");
-        }
-        identityRef.current = c.token_address;
-        setIdentity(c.token_address);
-        setBars(old => {
-          const prior = old.find(b => b.time === bar.time);
-          if (prior?.closed && !bar.closed) return old;
-          return [...old.filter(b => b.time !== bar.time), bar]
-            .sort((a,b) => a.time-b.time).slice(-48);
-        });
-        setReceived(new Date());
-        setNow(Date.now());
-        setNotice("");
-      } catch (err) {
-        if (!cancelled) {
-          setNotice(err.message || "Live snapshot failed");
+
+        socket.onmessage = event => {
+          if (cancelled) return;
+
+          try {
+            const result = JSON.parse(event.data);
+
+            if (result.error) {
+              setStatus(result.error);
+              setRunning(false);
+              return;
+            }
+
+            if (result.status === "subscribed") {
+              setStatus("Connected - waiting for trades");
+            }
+
+            if (result.type !== "candle") return;
+
+            const c = result.candle;
+
+            if (
+              c.pair_address !== pair.pairAddress ||
+              c.timeframe !== "5m" ||
+              !c.token_address
+            ) return;
+
+            if (
+              tokenIdentity &&
+              tokenIdentity !== c.token_address
+            ) return;
+
+            const bar = {
+              time: Date.parse(c.timestamp) / 1000,
+              open: Number(c.open),
+              high: Number(c.high),
+              low: Number(c.low),
+              close: Number(c.close),
+              closed: c.is_closed === true
+            };
+
+            const age =
+              Date.parse(result.received_at) -
+              bar.time * 1000;
+
+            if (
+              !Number.isFinite(age) ||
+              age < -30000 ||
+              age > 600000 ||
+              ![bar.time, bar.open, bar.high,
+                bar.low, bar.close].every(Number.isFinite) ||
+              bar.low <= 0 ||
+              bar.high < Math.max(bar.open, bar.close) ||
+              bar.low > Math.min(bar.open, bar.close)
+            ) return;
+
+            tokenIdentity = c.token_address;
+            setIdentity(tokenIdentity);
+
+            setBars(previous => {
+              const existing = previous.find(
+                item => item.time === bar.time
+              );
+
+              if (existing?.closed && !bar.closed) {
+                return previous;
+              }
+
+              return [
+                ...previous.filter(
+                  item => item.time !== bar.time
+                ),
+                bar
+              ]
+                .sort((a, b) => a.time - b.time)
+                .slice(-48);
+            });
+
+            setLastUpdate(new Date());
+            setStatus("Receiving live candles");
+
+          } catch {}
+        };
+
+        socket.onerror = () => {
+          if (cancelled) return;
+          setStatus("Connection error");
           setRunning(false);
-        }
-      } finally {
-        nexusSnapshotBusy = false;
+        };
+
+        socket.onclose = event => {
+          if (cancelled) return;
+          setStatus(event.reason || "Stream disconnected");
+          setRunning(false);
+        };
+
+      } catch (error) {
+        if (cancelled) return;
+        setStatus(error.message);
+        setRunning(false);
       }
-      if (!cancelled) timer = setTimeout(snapshot, 30000);
     }
-    snapshot();
+
+    connect();
+
     return () => {
       cancelled = true;
-      controller.abort();
-      clearTimeout(timer);
-      clearInterval(clock);
+      nexusStreamBusy = false;
+
+      try {
+        socket?.close();
+      } catch {}
     };
+
   }, [running, pair.pairAddress]);
 
   const latest = bars[bars.length - 1];
-  const current = running && !notice && received && latest &&
-    now - received.getTime() < 60000 && now - latest.time * 1000 < 600000;
-  const bottom = bars.length ? Math.min(...bars.map(b => b.low)) : 0;
-  const top = bars.length ? Math.max(...bars.map(b => b.high)) : 1;
-  const pad = (top - bottom || top * .001 || 1) * .12;
-  const y = v => 200 - (v - bottom + pad) / (top - bottom + 2 * pad) * 175;
-  // Use actual elapsed time, leaving gaps visible rather than inventing candles.
-  const first = bars[0]?.time || 0;
-  const span = Math.max(300 * 12, (latest?.time || first) - first + 300);
-  const x = t => 25 + (t - first) / span * 450;
-  const w = Math.max(1, Math.min(16, 450 * 300 / span * .65));
+
+  const low = bars.length
+    ? Math.min(...bars.map(b => b.low))
+    : 0;
+
+  const high = bars.length
+    ? Math.max(...bars.map(b => b.high))
+    : 1;
+
+  const range = high - low || high * 0.001 || 1;
+
+  const y = value =>
+    190 - ((value - low) / range) * 160;
+
+  const spacing = 440 / Math.max(bars.length, 12);
+
   return (
-    <div style={{ background: "#101822", border: "1px solid #243244", borderRadius: 12, padding: 14, marginBottom: 16 }}>
-      <strong style={{ color: "#42e6a4" }}>NEXUS LIVE FEED • PRIVATE BETA</strong>
-      <p style={{ color: "#94a3b8", fontSize: 12 }}>
-        Separate 5-minute Dexploit snapshots. Raw provider price units; not verified USD or necessarily the scanner token. No trading scenarios are calculated from this feed yet.
+    <div style={{
+      background: "#101822",
+      border: "1px solid #243244",
+      borderRadius: 14,
+      padding: 16,
+      marginBottom: 16
+    }}>
+
+      <div style={{
+        color: "#42e6a4",
+        fontWeight: "bold",
+        fontSize: 18
+      }}>
+        ✦ NEXUS LIVE STREAM • PRIVATE BETA
+      </div>
+
+      <p style={{
+        color: "#94a3b8",
+        fontSize: 13
+      }}>
+        Streaming five-minute candles from Dexploit.
+        Raw provider prices, not verified USD.
       </p>
-      <button style={{ ...buttonStyle, width: "100%" }} onClick={() => {
-        if (!running) { setBars([]); setReceived(null); setNotice(""); setIdentity(""); identityRef.current = ""; }
-        setRunning(!running);
-      }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
-      <p style={{ color: current ? "#42e6a4" : "#fbbf24", fontSize: 12 }}>
-        {current ? "Recent snapshot received" : running ? "Waiting for a fresh snapshot" : "Feed stopped"}
-        {received && ` • Received ${received.toLocaleTimeString()}`}
+
+      <button
+        style={{ ...buttonStyle, width: "100%" }}
+        onClick={() => {
+          if (running) setStatus("Feed stopped");
+          setRunning(!running);
+        }}
+      >
+        {running ? "STOP LIVE FEED" : "START LIVE FEED"}
+      </button>
+
+      <p style={{
+        color: running ? "#42e6a4" : "#fbbf24"
+      }}>
+        {status}
       </p>
-      {notice && <p style={{ color: "#ff647c" }}>{notice}</p>}
-      {latest && <>
-        <h2 style={{ margin: "8px 0" }}>{latest.close.toPrecision(7)} <small style={{ fontSize: 12, color: "#94a3b8" }}>raw units</small></h2>
-        <p style={{ color: "#94a3b8", fontSize: 11, overflowWrap: "anywhere" }}>Feed token: {identity} • Candle: {new Date(latest.time * 1000).toLocaleString()} • {latest.closed ? "Closed" : "In progress when received"}</p>
-        <svg viewBox="0 0 500 220" width="100%" style={{ display: "block", maxHeight: 280 }}>
-          {[0,1,2,3,4].map(i => <line key={i} x1="10" x2="490" y1={25+i*43.75} y2={25+i*43.75} stroke="#243244" strokeDasharray="4 4" />)}
-          {bars.map(b => {
-            const color = b.close >= b.open ? "#42e6a4" : "#ff647c";
-            return <g key={b.time}>
-              <line x1={x(b.time)} x2={x(b.time)} y1={y(b.high)} y2={y(b.low)} stroke={color} />
-              <rect x={x(b.time)-w/2} y={Math.min(y(b.open),y(b.close))} width={w} height={Math.max(1, Math.abs(y(b.open)-y(b.close)))} fill={color} />
-            </g>;
-          })}
-          <text x="10" y="216" fill="#94a3b8" fontSize="10">Captured candles • gaps are not filled</text>
-        </svg>
-      </>}
-      <small style={{ color: "#94a3b8" }}>Snapshots requested every 30 seconds after the previous request completes. Close full screen to stop. Historical USD chart remains separate below.</small>
+
+      {latest && (
+        <>
+          <div style={{
+            fontSize: 28,
+            fontWeight: "bold",
+            color: "#42e6a4"
+          }}>
+            {latest.close.toPrecision(7)}
+          </div>
+
+          <div style={{
+            fontSize: 12,
+            color: "#94a3b8"
+          }}>
+            {latest.closed
+              ? "Completed candle"
+              : "Current forming candle"}
+            {" • Raw provider price"}
+          </div>
+
+          <svg
+            viewBox="0 0 500 220"
+            width="100%"
+            style={{ display: "block", marginTop: 12 }}
+          >
+            {[30, 70, 110, 150, 190].map(v => (
+              <line
+                key={v}
+                x1="10"
+                x2="490"
+                y1={v}
+                y2={v}
+                stroke="#243244"
+                strokeDasharray="4 4"
+              />
+            ))}
+
+            {bars.map((bar, index) => {
+              const x = 25 + index * spacing;
+              const color = bar.close >= bar.open
+                ? "#42e6a4"
+                : "#ff647c";
+
+              return (
+                <g key={bar.time}>
+                  <line
+                    x1={x}
+                    x2={x}
+                    y1={y(bar.high)}
+                    y2={y(bar.low)}
+                    stroke={color}
+                    strokeWidth="1.5"
+                  />
+                  <rect
+                    x={x - spacing * 0.3}
+                    y={Math.min(y(bar.open), y(bar.close))}
+                    width={spacing * 0.6}
+                    height={Math.max(
+                      1,
+                      Math.abs(y(bar.open) - y(bar.close))
+                    )}
+                    fill={color}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+
+          <p style={{
+            color: "#94a3b8",
+            fontSize: 12,
+            overflowWrap: "anywhere"
+          }}>
+            Feed token: {identity}
+            <br />
+            Last received: {lastUpdate?.toLocaleTimeString()}
+          </p>
+        </>
+      )}
+
+      <p style={{
+        color: "#94a3b8",
+        fontSize: 12
+      }}>
+        Separate experimental stream. Historical USD
+        analysis remains below. Test sessions end after
+        five minutes.
+      </p>
     </div>
   );
 }
-
-function TokenChart({ pair, accessType }) {
   const [expanded, setExpanded] = useState(false);
   const [points, setPoints] = useState([]);
   const [busy, setBusy] = useState(false);
