@@ -1856,8 +1856,8 @@ if (highActivity === true) {
     Number(pair.txns?.m5?.buys || 0) +
     Number(pair.txns?.m5?.sells || 0);
 
-  if (recentTrades < 20) continue;
-  if (Number(pair.volume?.h1 || 0) < 5000) continue;
+  if (recentTrades < 5) continue;
+if (Number(pair.volume?.h1 || 0) < 1000) continue;
 }
       if (volume < 1000 || trades < 5) continue;
       if (!(Number(pair.priceUsd) > 0)) continue;
