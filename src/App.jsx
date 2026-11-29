@@ -1957,6 +1957,27 @@ if (highActivity === true) {
     ).map(p => p.pairAddress)
   ).size);
   console.log("Qualified tokens:", discovered.length);
+  console.table(
+  [...new Map(
+    pairs.filter(p =>
+      p.chainId === "solana" &&
+      p.pairCreatedAt &&
+      Date.now() - p.pairCreatedAt >= 3 * 3600000 &&
+      Date.now() - p.pairCreatedAt <= 18 * 3600000
+    ).map(p => [p.pairAddress, p])
+  ).values()].map(p => ({
+    token: p.baseToken?.symbol,
+    ageHours: (
+      (Date.now() - p.pairCreatedAt) / 3600000
+    ).toFixed(1),
+    liquidity: p.liquidity?.usd || 0,
+    volume1h: p.volume?.h1 || 0,
+    volume24h: p.volume?.h24 || 0,
+    trades5m:
+      Number(p.txns?.m5?.buys || 0) +
+      Number(p.txns?.m5?.sells || 0)
+  }))
+);
 }
     setTokens(discovered);
     setLastUpdated(new Date());
