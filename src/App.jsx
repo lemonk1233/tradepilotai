@@ -624,6 +624,37 @@ async function fetchChartWithRetry(url) {
     setPoints([]);
 
     try {
+      if (
+  timeframe === "minute" &&
+  pair.cachedCandles &&
+  Date.now() - pair.candlesCachedAt < 60000
+) {
+  const values = (
+    pair.cachedCandles.data?.attributes?.ohlcv_list || []
+  )
+    .map(c => ({
+      time: Number(c[0]),
+      open: Number(c[1]),
+      high: Number(c[2]),
+      low: Number(c[3]),
+      close: Number(c[4])
+    }))
+    .filter(c =>
+      [c.time, c.open, c.high, c.low, c.close]
+        .every(Number.isFinite) &&
+      c.low > 0 &&
+      c.high >= Math.max(c.open, c.close) &&
+      c.low <= Math.min(c.open, c.close)
+    )
+    .sort((a, b) => a.time - b.time);
+
+  if (values.length >= 25) {
+    setPoints(values);
+    setUpdated(new Date(pair.candlesCachedAt));
+    setBusy(false);
+    return;
+  }
+}
       const response = await fetchChartWithRetry(
         `https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pair.pairAddress)}/ohlcv/${timeframe}?aggregate=${timeframe === "minute" ? 5 : 1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`
       );
@@ -1978,7 +2009,11 @@ if (age < 0 || age >= 600) continue;
 if (green / candles.length > 0.85) continue;
 if (red / candles.length > 0.85) continue;
 
-      checked.push(pair);
+      checked.push({
+  ...pair,
+  cachedCandles: data,
+  candlesCachedAt: Date.now()
+});
 
     } catch {
       continue;
