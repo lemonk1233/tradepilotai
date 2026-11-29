@@ -1766,7 +1766,7 @@ React.useEffect(() => {
     }
   }
 
- async function discoverTokens() {
+async function discoverTokens() {
   setLoading(true);
   setError("");
   setTokens([]);
@@ -1774,43 +1774,62 @@ React.useEffect(() => {
   setCategory("all");
 
   try {
-    const response = await fetch(
-      `${API}/token-profiles/latest/v1`
-    );
+    async function getData(url) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return [];
 
-    if (!response.ok) {
-      throw new Error("Discovery unavailable");
+        const data = await response.json();
+        return Array.isArray(data)
+          ? data
+          : data.pairs || [];
+      } catch {
+        return [];
+      }
     }
 
-    const profiles = await response.json();
+    const sources = await Promise.all([
+      getData(`${API}/token-profiles/latest/v1`),
+      getData(`${API}/token-boosts/latest/v1`),
+      getData(`${API}/token-boosts/top/v1`)
+    ]);
 
     const addresses = [...new Set(
-      profiles
-        .filter(token => token.chainId === "solana")
-        .map(token => token.tokenAddress)
+      sources.flat()
+        .filter(t => t.chainId === "solana")
+        .map(t => t.tokenAddress)
         .filter(Boolean)
-    )].slice(0, 30);
+    )].slice(0, 120);
 
-    const searches = await Promise.allSettled([
-      addresses.length
-        ? fetch(`${API}/tokens/v1/solana/${addresses.join(",")}`)
-        : Promise.resolve(null),
-      fetch(`${API}/latest/dex/search?q=BONK`),
-      fetch(`${API}/latest/dex/search?q=WIF`),
-      fetch(`${API}/latest/dex/search?q=POPCAT`),
-      fetch(`${API}/latest/dex/search?q=JUP`),
-      fetch(`${API}/latest/dex/search?q=SOL`)
-    ].map(async request => {
-      const res = await request;
-      if (!res?.ok) return [];
-      const data = await res.json();
-      return Array.isArray(data) ? data : data.pairs || [];
-    }));
+    const requests = [];
 
-    const pairs = searches.flatMap(result =>
-      result.status === "fulfilled" ? result.value : []
-    );
+    for (let i = 0; i < addresses.length; i += 30) {
+      requests.push(
+        getData(
+          `${API}/tokens/v1/solana/${addresses.slice(i, i + 30).join(",")}`
+        )
+      );
+    }
 
+    const keywords = [
+      "BONK", "WIF", "POPCAT", "JUP",
+      "SOL", "FARTCOIN", "PENGU",
+      "MEW", "BOME", "PNUT",
+      "GOAT", "MOODENG", "TRUMP",
+      "RAY", "ORCA", "JTO",
+      "PYTH", "PUMP", "DRIFT",
+      "SOL/USDC"
+    ];
+
+    for (const keyword of keywords) {
+      requests.push(
+        getData(
+          `${API}/latest/dex/search?q=${encodeURIComponent(keyword)}`
+        )
+      );
+    }
+
+    const pairs = (await Promise.all(requests)).flat();
     const grouped = new Map();
 
     for (const pair of pairs) {
@@ -1818,19 +1837,23 @@ React.useEffect(() => {
 
       const address = pair.baseToken?.address;
       const liquidity = Number(pair.liquidity?.usd || 0);
-      const volume = Number(pair.volume?.h1 || 0);
+      const volume = Number(pair.volume?.h24 || 0);
       const trades =
         Number(pair.txns?.h1?.buys || 0) +
         Number(pair.txns?.h1?.sells || 0);
 
       if (!address || liquidity < 10000) continue;
       if (!pair.pairCreatedAt) continue;
-      if (Date.now() - pair.pairCreatedAt < 4 * 3600000) continue;
-      if (volume < 500 || trades < 20) continue;
+      if (Date.now() - pair.pairCreatedAt < 3 * 3600000) continue;
+      if (volume < 1000 || trades < 5) continue;
+      if (!(Number(pair.priceUsd) > 0)) continue;
 
       const previous = grouped.get(address);
 
-      if (!previous || liquidity > Number(previous.liquidity?.usd || 0)) {
+      if (
+        !previous ||
+        liquidity > Number(previous.liquidity?.usd || 0)
+      ) {
         grouped.set(address, pair);
       }
     }
@@ -1842,13 +1865,13 @@ React.useEffect(() => {
         (a.txns?.h1?.buys || 0) -
         (a.txns?.h1?.sells || 0)
       )
-      .slice(0, 20);
+      .slice(0, 60);
 
     setTokens(discovered);
     setLastUpdated(new Date());
 
     if (!discovered.length) {
-      setError("No active tokens matched the discovery filters.");
+      setError("No matching active tokens found.");
     }
 
   } catch (err) {
