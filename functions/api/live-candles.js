@@ -120,7 +120,7 @@ export async function onRequestGet({ request, env }) {
 
       const timer = setTimeout(() => {
         finish({ error: "Stream timed out" });
-      }, 15000);
+      }, 45000);
 
       socket.addEventListener("message", event => {
         try {
