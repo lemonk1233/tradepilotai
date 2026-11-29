@@ -1844,8 +1844,8 @@ if (highActivity === true) {
   const data = await response.json();
 
   const mints = [...new Set(data.mints || [])]
-    .filter(Boolean)
-    .slice(0, 200);
+  .filter(Boolean)
+  .slice(0, 500);
 
   console.log("Dexploit candidates:", mints.length);
 
