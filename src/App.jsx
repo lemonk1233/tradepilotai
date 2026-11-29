@@ -568,7 +568,37 @@ function LiveCandleBeta({ pair }) {
 
   const latest = bars[bars.length - 1];
 
-  const low = bars.length
+    const scaleRef = React.useRef(null);
+
+  if (!bars.length) {
+    scaleRef.current = null;
+  } else {
+    const min = Math.min(...bars.map(b => b.low));
+    const max = Math.max(...bars.map(b => b.high));
+
+    if (
+      !scaleRef.current ||
+      min < scaleRef.current.low ||
+      max > scaleRef.current.high
+    ) {
+      const padding = Math.max(
+        (max - min) * 0.25,
+        max * 0.0001
+      );
+
+      scaleRef.current = {
+        low: min - padding,
+        high: max + padding
+      };
+    }
+  }
+
+  const low = scaleRef.current?.low ?? 0;
+  const high = scaleRef.current?.high ?? 1;
+  const range = high - low || 1;
+
+  const y = value =>
+    190 - ((value - low) / range) * 160;
     ? Math.min(...bars.map(b => b.low))
     : 0;
 
