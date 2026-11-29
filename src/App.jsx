@@ -447,7 +447,7 @@ function LiveCandleBeta({ pair }) {
             bar.low <= 0 || bar.low > Math.min(bar.open, bar.close) ||
             bar.high < Math.max(bar.open, bar.close) ||
             !c.token_address) throw new Error("Invalid candle data");
-        const age = Date.now() - bar.time * 1000;
+        const age = Date.parse(result.received_at) - bar.time * 1000;
         if (age < -30000 || age > 600000) throw new Error("Candle is stale");
         if (identityRef.current && identityRef.current !== c.token_address) {
           setBars([]);
