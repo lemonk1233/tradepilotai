@@ -1830,6 +1830,46 @@ async function discoverTokens(highActivity = false) {
     }
 
     const pairs = (await Promise.all(requests)).flat();
+
+if (highActivity === true) {
+  const newPools = new Set();
+
+  for (let page = 1; page <= 5; page++) {
+    try {
+      const response = await fetch(
+        `https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=${page}`
+      );
+
+      if (!response.ok) break;
+
+      const data = await response.json();
+
+      for (const pool of data.data || []) {
+        const a = pool.attributes;
+        const age =
+          (Date.now() - Date.parse(a.pool_created_at)) / 3600000;
+
+        if (age >= 3 && age <= 18 && a.address) {
+          newPools.add(a.address);
+        }
+      }
+    } catch {
+      break;
+    }
+  }
+
+  const poolAddresses = [...newPools];
+
+  for (let i = 0; i < poolAddresses.length; i += 30) {
+    const batch = poolAddresses.slice(i, i + 30);
+
+    const extraPairs = await getData(
+      `${API}/latest/dex/pairs/solana/${batch.join(",")}`
+    );
+
+    pairs.push(...extraPairs);
+  }
+}
     const grouped = new Map();
 
     for (const pair of pairs) {
