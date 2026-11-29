@@ -1864,9 +1864,23 @@ async function discoverTokens(highActivity = false) {
 
 if (highActivity === true) {
  try {
-  const response = await fetch(
-    "/api/dexploit-discovery"
-  );
+  const { data: sessionData } =
+  await supabase.auth.getSession();
+
+const accessToken = sessionData.session?.access_token;
+
+if (!accessToken) {
+  throw new Error("Please sign in again");
+}
+
+const response = await fetch(
+  "/api/dexploit-discovery",
+  {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  }
+);
 
   if (!response.ok) {
     throw new Error("Dexploit unavailable");
