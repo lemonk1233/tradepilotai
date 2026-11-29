@@ -1885,7 +1885,7 @@ throw new Error("Risk screening unavailable");
 if (ageHours < 3) continue;
 
 if (highActivity === true) {
-  if (ageHours > 18) continue;
+  if (ageHours > 48) continue;
 
   const recentTrades =
     Number(pair.txns?.m5?.buys || 0) +
