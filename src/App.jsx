@@ -624,6 +624,37 @@ async function fetchChartWithRetry(url) {
     setPoints([]);
 
     try {
+      if (
+  timeframe === "minute" &&
+  pair.cachedCandles &&
+  Date.now() - pair.candlesCachedAt < 60000
+) {
+  const values = (
+    pair.cachedCandles.data?.attributes?.ohlcv_list || []
+  )
+    .map(c => ({
+      time: Number(c[0]),
+      open: Number(c[1]),
+      high: Number(c[2]),
+      low: Number(c[3]),
+      close: Number(c[4])
+    }))
+    .filter(c =>
+      [c.time, c.open, c.high, c.low, c.close]
+        .every(Number.isFinite) &&
+      c.low > 0 &&
+      c.high >= Math.max(c.open, c.close) &&
+      c.low <= Math.min(c.open, c.close)
+    )
+    .sort((a, b) => a.time - b.time);
+
+  if (values.length >= 25) {
+    setPoints(values);
+    setUpdated(new Date(pair.candlesCachedAt));
+    setBusy(false);
+    return;
+  }
+}
       const response = await fetchChartWithRetry(
         `https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pair.pairAddress)}/ohlcv/${timeframe}?aggregate=${timeframe === "minute" ? 5 : 1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`
       );
@@ -1766,7 +1797,7 @@ React.useEffect(() => {
     }
   }
 
-async function discoverTokens() {
+async function discoverTokens(highActivity = false) {
   setLoading(true);
   setError("");
   setTokens([]);
@@ -1830,6 +1861,55 @@ async function discoverTokens() {
     }
 
     const pairs = (await Promise.all(requests)).flat();
+
+if (highActivity === true) {
+ try {
+  const { data: sessionData } =
+  await supabase.auth.getSession();
+
+const accessToken = sessionData.session?.access_token;
+
+if (!accessToken) {
+  throw new Error("Please sign in again");
+}
+
+const response = await fetch(
+  "/api/dexploit-discovery",
+  {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  }
+);
+
+  if (!response.ok) {
+    throw new Error("Dexploit unavailable");
+  }
+
+  const data = await response.json();
+
+  const mints = [...new Set(data.mints || [])]
+  .filter(Boolean)
+  .slice(0, 500);
+
+  console.log("Dexploit candidates:", mints.length);
+   pairs.length = 0;
+
+  for (let i = 0; i < mints.length; i += 30) {
+    const batch = mints.slice(i, i + 30);
+
+    const extraPairs = await getData(
+      `${API}/tokens/v1/solana/${batch.join(",")}`
+    );
+
+    pairs.push(...extraPairs);
+  }
+
+} catch (err) {
+  pairs.length = 0;
+throw new Error("Risk screening unavailable");
+}
+}
     const grouped = new Map();
 
     for (const pair of pairs) {
@@ -1844,7 +1924,29 @@ async function discoverTokens() {
 
       if (!address || liquidity < 10000) continue;
       if (!pair.pairCreatedAt) continue;
-      if (Date.now() - pair.pairCreatedAt < 3 * 3600000) continue;
+     const ageHours =
+  (Date.now() - pair.pairCreatedAt) / 3600000;
+
+if (ageHours < 3) continue;
+
+if (highActivity === true) {
+  if (ageHours > 48) continue;
+
+  const recentTrades =
+    Number(pair.txns?.m5?.buys || 0) +
+    Number(pair.txns?.m5?.sells || 0);
+
+  if (recentTrades < 5) continue;
+  const buys = Number(pair.txns?.m5?.buys || 0);
+const sells = Number(pair.txns?.m5?.sells || 0);
+
+if (buys === 0 || sells === 0) continue;
+
+const buyRatio = buys / recentTrades;
+
+if (buyRatio > 0.85 || buyRatio < 0.15) continue;
+if (Number(pair.volume?.h1 || 0) < 1000) continue;
+}
       if (volume < 1000 || trades < 5) continue;
       if (!(Number(pair.priceUsd) > 0)) continue;
 
@@ -1858,15 +1960,114 @@ async function discoverTokens() {
       }
     }
 
-    const discovered = [...grouped.values()]
-      .sort((a, b) =>
-        (b.txns?.h1?.buys || 0) +
-        (b.txns?.h1?.sells || 0) -
-        (a.txns?.h1?.buys || 0) -
-        (a.txns?.h1?.sells || 0)
-      )
-      .slice(0, 60);
+    const activityScore = (pair) => {
+  const trades = highActivity === true
+    ? pair.txns?.m5
+    : pair.txns?.h1;
 
+  return Number(trades?.buys || 0) +
+    Number(trades?.sells || 0);
+};
+
+let discovered = [...grouped.values()]
+  .sort((a, b) => activityScore(b) - activityScore(a))
+  .slice(0, 60);
+
+if (highActivity === true) {
+  const checked = [];
+console.log("Candidates before candle screening:", discovered.length);
+  for (const pair of discovered.slice(0, 5)) {
+    try {
+      const response = await fetch(
+        `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pair.pairAddress}/ohlcv/minute?aggregate=5&limit=30&currency=usd&token=${pair.baseToken.address}`
+      );
+
+      if (response.status === 429) break;
+      if (!response.ok) continue;
+
+      const data = await response.json();
+
+      const candles = (
+        data.data?.attributes?.ohlcv_list || []
+      )
+        .filter(c => c[0] + 300 <= Date.now() / 1000)
+        .sort((a, b) => a[0] - b[0])
+        .slice(-25);
+
+      if (candles.length < 25) continue;
+      const continuous = candles.every(
+  (c, i) =>
+    i === 0 || c[0] - candles[i - 1][0] === 300
+);
+
+if (!continuous) continue;
+
+const latest = candles[candles.length - 1];
+const age = Date.now() / 1000 - (latest[0] + 300);
+
+if (age < 0 || age >= 600) continue;
+
+      const green = candles.filter(
+        c => c[4] > c[1]
+      ).length;
+
+      const red = candles.filter(
+        c => c[4] < c[1]
+      ).length;
+
+      console.log("Candle screening:", {
+  greenRatio: green / candles.length,
+  redRatio: red / candles.length
+});
+
+if (green / candles.length > 0.85) continue;
+if (red / candles.length > 0.85) continue;
+
+      checked.push({
+  ...pair,
+  cachedCandles: data,
+  candlesCachedAt: Date.now()
+});
+
+    } catch {
+      continue;
+    }
+  }
+
+  discovered = checked;
+}
+if (highActivity === true) {
+  console.log("Total pools retrieved:", pairs.length);
+  console.log("Recent pool addresses:", new Set(
+    pairs.filter(p =>
+      p.pairCreatedAt &&
+      Date.now() - p.pairCreatedAt >= 3 * 3600000 &&
+      Date.now() - p.pairCreatedAt <= 18 * 3600000
+    ).map(p => p.pairAddress)
+  ).size);
+  console.log("Qualified tokens:", discovered.length);
+  console.table(
+  [...new Map(
+    pairs.filter(p =>
+      p.chainId === "solana" &&
+      p.pairCreatedAt &&
+      Date.now() - p.pairCreatedAt >= 3 * 3600000 &&
+      Date.now() - p.pairCreatedAt <= 18 * 3600000
+    ).map(p => [p.pairAddress, p])
+  ).values()].map(p => ({
+    token: p.baseToken?.symbol,
+    ageHours: (
+      (Date.now() - p.pairCreatedAt) / 3600000
+    ).toFixed(1),
+    liquidity: p.liquidity?.usd || 0,
+    volume1h: p.volume?.h1 || 0,
+    volume24h: p.volume?.h24 || 0,
+    trades5m:
+      Number(p.txns?.m5?.buys || 0) +
+      Number(p.txns?.m5?.sells || 0)
+  }))
+);
+}
     setTokens(discovered);
     setLastUpdated(new Date());
 
@@ -2064,18 +2265,35 @@ aria-label="Search token name or address"
           </form>
 
           <button
-            onClick={discoverTokens}
-            disabled={loading}
-            style={{
-              ...buttonStyle,
-              width: "100%",
-              marginTop: 15,
-            }}
-          >
-            {loading
-              ? "RETRIEVING MARKET DATA..."
-              : "✦ AI TOKEN DISCOVERY"}
-          </button>
+  onClick={() => discoverTokens(false)}
+  disabled={loading}
+  style={{
+    ...buttonStyle,
+    width: "100%",
+    marginTop: 15,
+  }}
+>
+  {loading
+    ? "RETRIEVING MARKET DATA..."
+    : "✦ AI TOKEN DISCOVERY"}
+</button>
+
+<button
+  onClick={() => discoverTokens(true)}
+  disabled={loading}
+  style={{
+    ...buttonStyle,
+    width: "100%",
+    marginTop: 10,
+    background: "#302710",
+    color: "#facc15",
+    border: "1px solid #eab308",
+  }}
+>
+  {loading
+    ? "RETRIEVING MARKET DATA..."
+    : "⚡ HIGH ACTIVITY DISCOVERY"}
+</button>
 
           <p
             style={{
