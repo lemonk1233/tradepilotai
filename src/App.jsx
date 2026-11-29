@@ -1834,52 +1834,31 @@ async function discoverTokens(highActivity = false) {
 if (highActivity === true) {
   const newPools = new Set();
 
-  for (let page = 1; page <= 5; page++) {
-    try {
-      const response = await fetch(
-        `https://api.geckoterminal.com/api/v2/networks/solana/new_pools?page=${page}`
-      );
+try {
+  const response = await fetch("/api/discovery-pools");
 
-      if (!response.ok) break;
+  if (!response.ok) {
+    throw new Error("Discovery API unavailable");
+  }
 
-      const data = await response.json();
+  const data = await response.json();
 
-      for (const pool of data.data || []) {
-        const a = pool.attributes;
-        const age =
-          (Date.now() - Date.parse(a.pool_created_at)) / 3600000;
+  console.log("Backend pools:", data.pools?.length || 0);
+  console.log("Rate limited:", data.rateLimited);
 
-        if (age >= 3 && age <= 18 && a.address) {
-          newPools.add(a.address);
-        }
-      }
-    } catch {
-      break;
+  for (const pool of data.pools || []) {
+    const age =
+      (Date.now() - Date.parse(pool.pool_created_at)) / 3600000;
+
+    if (age >= 3 && age <= 18 && pool.address) {
+      newPools.add(pool.address);
     }
   }
-for (let page = 1; page <= 3; page++) {
-  try {
-    const response = await fetch(
-      `https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?duration=6h&page=${page}`
-    );
 
-    if (!response.ok) break;
+  console.log("Eligible backend pools:", newPools.size);
 
-    const data = await response.json();
-
-    for (const pool of data.data || []) {
-      const a = pool.attributes;
-
-      const age =
-        (Date.now() - Date.parse(a.pool_created_at)) / 3600000;
-
-      if (age >= 3 && age <= 18 && a.address) {
-        newPools.add(a.address);
-      }
-    }
-  } catch {
-    break;
-  }
+} catch (err) {
+  console.warn("Backend discovery failed:", err);
 }
   const poolAddresses = [...newPools];
 
