@@ -1947,7 +1947,17 @@ if (Number(pair.volume?.h1 || 0) < 1000) continue;
 const discovered = [...grouped.values()]
   .sort((a, b) => activityScore(b) - activityScore(a))
   .slice(0, 60);
-
+if (highActivity === true) {
+  console.log("Total pools retrieved:", pairs.length);
+  console.log("Recent pool addresses:", new Set(
+    pairs.filter(p =>
+      p.pairCreatedAt &&
+      Date.now() - p.pairCreatedAt >= 3 * 3600000 &&
+      Date.now() - p.pairCreatedAt <= 18 * 3600000
+    ).map(p => p.pairAddress)
+  ).size);
+  console.log("Qualified tokens:", discovered.length);
+}
     setTokens(discovered);
     setLastUpdated(new Date());
 
