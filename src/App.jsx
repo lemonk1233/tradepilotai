@@ -1857,7 +1857,30 @@ if (highActivity === true) {
       break;
     }
   }
+for (let page = 1; page <= 3; page++) {
+  try {
+    const response = await fetch(
+      `https://api.geckoterminal.com/api/v2/networks/solana/trending_pools?duration=6h&page=${page}`
+    );
 
+    if (!response.ok) break;
+
+    const data = await response.json();
+
+    for (const pool of data.data || []) {
+      const a = pool.attributes;
+
+      const age =
+        (Date.now() - Date.parse(a.pool_created_at)) / 3600000;
+
+      if (age >= 3 && age <= 18 && a.address) {
+        newPools.add(a.address);
+      }
+    }
+  } catch {
+    break;
+  }
+}
   const poolAddresses = [...newPools];
 
   for (let i = 0; i < poolAddresses.length; i += 30) {
