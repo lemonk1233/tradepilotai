@@ -715,6 +715,7 @@ function LiveCandleBeta({ pair }) {
     </div>
   );
 }
+function TokenChart({ pair, accessType }) {
   const [expanded, setExpanded] = useState(false);
   const [points, setPoints] = useState([]);
   const [busy, setBusy] = useState(false);
