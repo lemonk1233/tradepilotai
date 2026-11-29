@@ -1848,6 +1848,7 @@ if (highActivity === true) {
   .slice(0, 500);
 
   console.log("Dexploit candidates:", mints.length);
+   pairs.length = 0;
 
   for (let i = 0; i < mints.length; i += 30) {
     const batch = mints.slice(i, i + 30);
@@ -1890,6 +1891,14 @@ if (highActivity === true) {
     Number(pair.txns?.m5?.sells || 0);
 
   if (recentTrades < 5) continue;
+  const buys = Number(pair.txns?.m5?.buys || 0);
+const sells = Number(pair.txns?.m5?.sells || 0);
+
+if (buys === 0 || sells === 0) continue;
+
+const buyRatio = buys / recentTrades;
+
+if (buyRatio > 0.85 || buyRatio < 0.15) continue;
 if (Number(pair.volume?.h1 || 0) < 1000) continue;
 }
       if (volume < 1000 || trades < 5) continue;
