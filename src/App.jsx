@@ -396,15 +396,24 @@ function RugPullDetector({ pair }) {
 
 let nexusStreamBusy = false;
 
-function LiveCandleBeta({ pair }) {
-  const [running, setRunning] = useState(false);
-  const [bars, setBars] = useState([]);
-  const [status, setStatus] = useState("Feed stopped");
-  const [identity, setIdentity] = useState("");
-  const [lastUpdate, setLastUpdate] = useState(null);
+function TokenChart({ pair, accessType }) {
+  const [expanded, setExpanded] = useState(false);
+  const [historicalPoints, setPoints] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [chartError, setChartError] = useState("");
+  const [period, setPeriod] = useState("minute");
+  const [indicator, setIndicator] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
+  const [updated, setUpdated] = useState(null);
 
+  const [running, setRunning] = useState(false);
+  const [liveBars, setLiveBars] = useState([]);
+  const [status, setStatus] = useState("Feed stopped");
+  const [lastUpdate, setLastUpdate] = useState(null);
+  const enabled = expanded && fullScreen && period === "minute" && accessType === "admin" && window.location.hostname === "nexus-ai-indicator.tradepilotai.pages.dev";
+  React.useEffect(() => { if (!enabled) { setRunning(false); setLiveBars([]); } }, [enabled]);
   React.useEffect(() => {
-    if (!running) return;
+    if (!running || !enabled) return;
 
     if (nexusStreamBusy) {
       setStatus("Close the other live chart first");
@@ -418,8 +427,8 @@ function LiveCandleBeta({ pair }) {
     let cancelled = false;
     let tokenIdentity = "";
 
-    setBars([]);
-    setIdentity("");
+    setLiveBars([]);
+    
     setLastUpdate(null);
     setStatus("Connecting...");
 
@@ -434,6 +443,13 @@ function LiveCandleBeta({ pair }) {
           throw new Error("Please sign in again");
         }
 
+        const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/So11111111111111111111111111111111111111112");
+        if (!response.ok) throw new Error("SOL/USD rate unavailable");
+        const pairs = await response.json();
+        const sol = pairs.filter(p => p.baseToken?.address === "So11111111111111111111111111111111111111112" && Number(p.priceUsd)>0).sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0))[0];
+        const rate = Number(sol?.priceUsd);
+        if (!Number.isFinite(rate) || rate <= 0) throw new Error("SOL/USD rate unavailable");
+        if (cancelled) return;
         const address = encodeURIComponent(pair.pairAddress);
 
         socket = new WebSocket(
@@ -474,7 +490,7 @@ function LiveCandleBeta({ pair }) {
             if (
               c.pair_address !== pair.pairAddress ||
               c.timeframe !== "5m" ||
-              !c.token_address
+              c.token_address !== pair.baseToken.address
             ) return;
 
             if (
@@ -484,10 +500,10 @@ function LiveCandleBeta({ pair }) {
 
             const bar = {
               time: Date.parse(c.timestamp) / 1000,
-              open: Number(c.open),
-              high: Number(c.high),
-              low: Number(c.low),
-              close: Number(c.close),
+              open: Number(c.open) * rate,
+              high: Number(c.high) * rate,
+              low: Number(c.low) * rate,
+              close: Number(c.close) * rate,
               closed: c.is_closed === true
             };
 
@@ -507,9 +523,9 @@ function LiveCandleBeta({ pair }) {
             ) return;
 
             tokenIdentity = c.token_address;
-            setIdentity(tokenIdentity);
+            
 
-            setBars(previous => {
+            setLiveBars(previous => {
               const existing = previous.find(
                 item => item.time === bar.time
               );
@@ -564,187 +580,14 @@ function LiveCandleBeta({ pair }) {
       } catch {}
     };
 
-  }, [running, pair.pairAddress]);
+  }, [running, enabled, pair.pairAddress, pair.baseToken.address]);
 
-  const latest = bars[bars.length - 1];
-
-    const scaleRef = React.useRef(null);
-
-  if (!bars.length) {
-    scaleRef.current = null;
-  } else {
-    const min = Math.min(...bars.map(b => b.low));
-    const max = Math.max(...bars.map(b => b.high));
-
-    if (
-      !scaleRef.current ||
-      min < scaleRef.current.low ||
-      max > scaleRef.current.high
-    ) {
-      const padding = Math.max(
-        (max - min) * 0.25,
-        max * 0.0001
-      );
-
-      scaleRef.current = {
-        low: min - padding,
-        high: max + padding
-      };
-    }
-  }
-
-  const low = scaleRef.current?.low ?? 0;
-  const high = scaleRef.current?.high ?? 1;
-  const range = high - low || 1;
-
-  const y = value =>
-    190 - ((value - low) / range) * 160;
-    
-
-  const spacing = 440 / Math.max(bars.length, 12);
-
-  return (
-    <div style={{
-      background: "#101822",
-      border: "1px solid #243244",
-      borderRadius: 14,
-      padding: 16,
-      marginBottom: 16
-    }}>
-
-      <div style={{
-        color: "#42e6a4",
-        fontWeight: "bold",
-        fontSize: 18
-      }}>
-        ✦ NEXUS LIVE STREAM • PRIVATE BETA
-      </div>
-
-      <p style={{
-        color: "#94a3b8",
-        fontSize: 13
-      }}>
-        Streaming five-minute candles from Dexploit.
-        Raw provider prices, not verified USD.
-      </p>
-
-      <button
-        style={{ ...buttonStyle, width: "100%" }}
-        onClick={() => {
-          if (running) setStatus("Feed stopped");
-          setRunning(!running);
-        }}
-      >
-        {running ? "STOP LIVE FEED" : "START LIVE FEED"}
-      </button>
-
-      <p style={{
-        color: running ? "#42e6a4" : "#fbbf24"
-      }}>
-        {status}
-      </p>
-
-      {latest && (
-        <>
-          <div style={{
-            fontSize: 28,
-            fontWeight: "bold",
-            color: "#42e6a4"
-          }}>
-            {latest.close.toPrecision(7)}
-          </div>
-
-          <div style={{
-            fontSize: 12,
-            color: "#94a3b8"
-          }}>
-            {latest.closed
-              ? "Completed candle"
-              : "Current forming candle"}
-            {" • Raw provider price"}
-          </div>
-
-          <svg
-            viewBox="0 0 500 220"
-            width="100%"
-            style={{ display: "block", marginTop: 12 }}
-          >
-            {[30, 70, 110, 150, 190].map(v => (
-              <line
-                key={v}
-                x1="10"
-                x2="490"
-                y1={v}
-                y2={v}
-                stroke="#243244"
-                strokeDasharray="4 4"
-              />
-            ))}
-
-            {bars.map((bar, index) => {
-              const x = 25 + index * spacing;
-              const color = bar.close >= bar.open
-                ? "#42e6a4"
-                : "#ff647c";
-
-              return (
-                <g key={bar.time}>
-                  <line
-                    x1={x}
-                    x2={x}
-                    y1={y(bar.high)}
-                    y2={y(bar.low)}
-                    stroke={color}
-                    strokeWidth="1.5"
-                  />
-                  <rect
-                    x={x - spacing * 0.3}
-                    y={Math.min(y(bar.open), y(bar.close))}
-                    width={spacing * 0.6}
-                    height={Math.max(
-                      1,
-                      Math.abs(y(bar.open) - y(bar.close))
-                    )}
-                    fill={color}
-                  />
-                </g>
-              );
-            })}
-          </svg>
-
-          <p style={{
-            color: "#94a3b8",
-            fontSize: 12,
-            overflowWrap: "anywhere"
-          }}>
-            Feed token: {identity}
-            <br />
-            Last received: {lastUpdate?.toLocaleTimeString()}
-          </p>
-        </>
-      )}
-
-      <p style={{
-        color: "#94a3b8",
-        fontSize: 12
-      }}>
-        Separate experimental stream. Historical USD
-        analysis remains below. Test sessions end after
-        five minutes.
-      </p>
-    </div>
-  );
-}
-function TokenChart({ pair, accessType }) {
-  const [expanded, setExpanded] = useState(false);
-  const [points, setPoints] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [chartError, setChartError] = useState("");
-  const [period, setPeriod] = useState("minute");
-  const [indicator, setIndicator] = useState(false);
-  const [fullScreen, setFullScreen] = useState(false);
-  const [updated, setUpdated] = useState(null);
-
+  const points = React.useMemo(() => {
+    const merged = new Map(historicalPoints.map(c => [c.time,c]));
+    if (enabled) for (const bar of liveBars) merged.set(bar.time,bar);
+    return [...merged.values()].sort((a,b)=>a.time-b.time).slice(-48);
+  }, [historicalPoints,liveBars,enabled]);
+  const latestLive = enabled ? liveBars[liveBars.length-1] : null;
   const green = "#42e6a4";
   const red = "#ff647c";
   const muted = "#94a3b8";
@@ -772,6 +615,8 @@ async function fetchChartWithRetry(url) {
   }
 }
   async function loadChart(timeframe) {
+    setRunning(false);
+    setLiveBars([]);
     setExpanded(true);
     setPeriod(timeframe);
     setBusy(true);
@@ -834,7 +679,7 @@ async function fetchChartWithRetry(url) {
       : period === "hour" ? 3600 : 86400;
 
     const closed = points.filter(
-      c => c.time + seconds <= Date.now() / 1000
+      c => c.closed !== false && c.time + seconds <= Date.now() / 1000
     );
 
     if (closed.length < 25) return null;
@@ -1026,11 +871,11 @@ fontFamily: "Arial, sans-serif"
       fontSize: 26,
       fontWeight: "bold"
     }}>
-      {formatPrice(pair.priceUsd)}
+      {formatPrice(latestLive?.close ?? pair.priceUsd)}
     </div>
 
     <div style={{ color: "#94a3b8", fontSize: 12 }}>
-      Last scanner price
+      {latestLive ? "Last streamed price • estimated USD" : "Last scanner price"}
     </div>
   </div>
 )}
@@ -1078,11 +923,11 @@ fontFamily: "Arial, sans-serif"
             ))}
           </div>
 
-           {fullScreen && accessType === "admin" &&
-             window.location.hostname === "nexus-ai-indicator.tradepilotai.pages.dev" && (
-               <LiveCandleBeta key={pair.pairAddress} pair={pair} />
-           )}
-           <p style={{ color: muted, fontSize: 12 }}>Historical USD chart • GeckoTerminal</p>
+           {enabled && <div style={{marginBottom:12}}>
+             <button disabled={busy} style={{...buttonStyle,width:"100%"}} onClick={() => { if (running) setStatus("Feed stopped"); setRunning(!running); }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
+             <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection.</p>
+           </div>}
+           <p style={{color:muted,fontSize:12}}>GeckoTerminal historical USD{latestLive ? " + Dexploit estimated USD live candles" : " chart"}</p>
           {busy && <p>Loading market data...</p>}
 
           {chartError && (
@@ -1422,7 +1267,7 @@ fontFamily: "Arial, sans-serif"
                 fill={muted}
                 fontSize="10"
               >
-                Historical candles
+                {latestLive ? "Historical + streamed candles" : "Historical candles"}
               </text>
 
             </svg>
@@ -1564,7 +1409,7 @@ fontFamily: "Arial, sans-serif"
             fontSize: 10,
             lineHeight: 1.5
           }}>
-            Source: GeckoTerminal.
+            Source: GeckoTerminal. {latestLive && "Dexploit live prices use an approximate fixed SOL/USD rate for this session."}
             {updated && ` Retrieved: ${updated.toLocaleTimeString()}.`}
             {indicator && " Experimental rule-based indicator for research and simulated trading only. Not a trained AI forecast. Accuracy has not been validated."}
           </p>
