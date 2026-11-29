@@ -394,7 +394,143 @@ function RugPullDetector({ pair }) {
   );
 }
 
-function TokenChart({ pair }) {
+// One in-flight snapshot per browser tab. Server-side multi-user
+// stream sharing is deliberately not enabled in this private beta.
+let nexusSnapshotBusy = false;
+
+function LiveCandleBeta({ pair }) {
+  const [running, setRunning] = useState(false);
+  const [bars, setBars] = useState([]);
+  const [notice, setNotice] = useState("");
+  const [received, setReceived] = useState(null);
+  const [identity, setIdentity] = useState("");
+  const [now, setNow] = useState(Date.now());
+  const identityRef = React.useRef("");
+
+  React.useEffect(() => {
+    if (!running) return;
+    let cancelled = false;
+    let timer;
+    const controller = new AbortController();
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    async function snapshot() {
+      if (cancelled) return;
+      if (nexusSnapshotBusy) {
+        setNotice("Another chart is retrieving a snapshot. Close other live charts.");
+        setRunning(false);
+        return;
+      }
+      nexusSnapshotBusy = true;
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (!data.session?.access_token) throw new Error("Sign in again");
+        if (cancelled) return;
+        const response = await fetch(
+          "/api/live-candles?pair=" + encodeURIComponent(pair.pairAddress),
+          { headers: { Authorization: `Bearer ${data.session.access_token}` },
+            cache: "no-store", signal: controller.signal }
+        );
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+          throw new Error(result.error || "Live snapshot unavailable");
+        }
+        if (cancelled) return;
+        const c = result.candle;
+        const bar = {
+          time: Date.parse(c.timestamp) / 1000,
+          open: Number(c.open), high: Number(c.high),
+          low: Number(c.low), close: Number(c.close),
+          closed: c.is_closed === true
+        };
+        if (c.pair_address !== pair.pairAddress || c.timeframe !== "5m" ||
+            ![bar.time, bar.open, bar.high, bar.low, bar.close].every(Number.isFinite) ||
+            bar.low <= 0 || bar.low > Math.min(bar.open, bar.close) ||
+            bar.high < Math.max(bar.open, bar.close) ||
+            !c.token_address) throw new Error("Invalid candle data");
+        const age = Date.now() - bar.time * 1000;
+        if (age < -30000 || age > 600000) throw new Error("Candle is stale");
+        if (identityRef.current && identityRef.current !== c.token_address) {
+          setBars([]);
+          throw new Error("Feed token changed; restart the chart");
+        }
+        identityRef.current = c.token_address;
+        setIdentity(c.token_address);
+        setBars(old => {
+          const prior = old.find(b => b.time === bar.time);
+          if (prior?.closed && !bar.closed) return old;
+          return [...old.filter(b => b.time !== bar.time), bar]
+            .sort((a,b) => a.time-b.time).slice(-48);
+        });
+        setReceived(new Date());
+        setNow(Date.now());
+        setNotice("");
+      } catch (err) {
+        if (!cancelled) {
+          setNotice(err.message || "Live snapshot failed");
+          setRunning(false);
+        }
+      } finally {
+        nexusSnapshotBusy = false;
+      }
+      if (!cancelled) timer = setTimeout(snapshot, 30000);
+    }
+    snapshot();
+    return () => {
+      cancelled = true;
+      controller.abort();
+      clearTimeout(timer);
+      clearInterval(clock);
+    };
+  }, [running, pair.pairAddress]);
+
+  const latest = bars[bars.length - 1];
+  const current = running && !notice && received && latest &&
+    now - received.getTime() < 60000 && now - latest.time * 1000 < 600000;
+  const bottom = bars.length ? Math.min(...bars.map(b => b.low)) : 0;
+  const top = bars.length ? Math.max(...bars.map(b => b.high)) : 1;
+  const pad = (top - bottom || top * .001 || 1) * .12;
+  const y = v => 200 - (v - bottom + pad) / (top - bottom + 2 * pad) * 175;
+  // Use actual elapsed time, leaving gaps visible rather than inventing candles.
+  const first = bars[0]?.time || 0;
+  const span = Math.max(300 * 12, (latest?.time || first) - first + 300);
+  const x = t => 25 + (t - first) / span * 450;
+  const w = Math.max(1, Math.min(16, 450 * 300 / span * .65));
+  return (
+    <div style={{ background: "#101822", border: "1px solid #243244", borderRadius: 12, padding: 14, marginBottom: 16 }}>
+      <strong style={{ color: "#42e6a4" }}>NEXUS LIVE FEED • PRIVATE BETA</strong>
+      <p style={{ color: "#94a3b8", fontSize: 12 }}>
+        Separate 5-minute Dexploit snapshots. Raw provider price units; not verified USD or necessarily the scanner token. No trading scenarios are calculated from this feed yet.
+      </p>
+      <button style={{ ...buttonStyle, width: "100%" }} onClick={() => {
+        if (!running) { setBars([]); setReceived(null); setNotice(""); setIdentity(""); identityRef.current = ""; }
+        setRunning(!running);
+      }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
+      <p style={{ color: current ? "#42e6a4" : "#fbbf24", fontSize: 12 }}>
+        {current ? "Recent snapshot received" : running ? "Waiting for a fresh snapshot" : "Feed stopped"}
+        {received && ` • Received ${received.toLocaleTimeString()}`}
+      </p>
+      {notice && <p style={{ color: "#ff647c" }}>{notice}</p>}
+      {latest && <>
+        <h2 style={{ margin: "8px 0" }}>{latest.close.toPrecision(7)} <small style={{ fontSize: 12, color: "#94a3b8" }}>raw units</small></h2>
+        <p style={{ color: "#94a3b8", fontSize: 11, overflowWrap: "anywhere" }}>Feed token: {identity} • Candle: {new Date(latest.time * 1000).toLocaleString()} • {latest.closed ? "Closed" : "In progress when received"}</p>
+        <svg viewBox="0 0 500 220" width="100%" style={{ display: "block", maxHeight: 280 }}>
+          {[0,1,2,3,4].map(i => <line key={i} x1="10" x2="490" y1={25+i*43.75} y2={25+i*43.75} stroke="#243244" strokeDasharray="4 4" />)}
+          {bars.map(b => {
+            const color = b.close >= b.open ? "#42e6a4" : "#ff647c";
+            return <g key={b.time}>
+              <line x1={x(b.time)} x2={x(b.time)} y1={y(b.high)} y2={y(b.low)} stroke={color} />
+              <rect x={x(b.time)-w/2} y={Math.min(y(b.open),y(b.close))} width={w} height={Math.max(1, Math.abs(y(b.open)-y(b.close)))} fill={color} />
+            </g>;
+          })}
+          <text x="10" y="216" fill="#94a3b8" fontSize="10">Captured candles • gaps are not filled</text>
+        </svg>
+      </>}
+      <small style={{ color: "#94a3b8" }}>Snapshots requested every 30 seconds after the previous request completes. Close full screen to stop. Historical USD chart remains separate below.</small>
+    </div>
+  );
+}
+
+function TokenChart({ pair, accessType }) {
   const [expanded, setExpanded] = useState(false);
   const [points, setPoints] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -533,11 +669,15 @@ async function fetchChartWithRetry(url) {
 
     const candleAge = Date.now() / 1000 - (latest.time + seconds);
 
+const continuous = closed.slice(-25).every((c, i, arr) =>
+  i === 0 || c.time - arr[i-1].time === seconds
+);
 const fresh = candleAge >= 0 && candleAge < seconds * 2;
 
     const validSetup =
       bullish &&
       fresh &&
+      continuous &&
       stop > 0 &&
       Number(pair.liquidity?.usd || 0) >= 10000;
 
@@ -552,6 +692,7 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
       target,
       stop,
       validSetup,
+      continuous,
       fresh,
       time: latest.time + seconds,
       horizon: seconds * 6,
@@ -564,7 +705,7 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
   }
 
   const setup = calculateSetup();
-  const showProjection = indicator && !!setup && setup.fresh;
+  const showProjection = indicator && !!setup && setup.fresh && setup.continuous && setup.direction !== "NEUTRAL";
 const showLevels = showProjection && setup.validSetup;
 
   const historyEnd = showProjection ? 340 : 470;
@@ -732,6 +873,11 @@ fontFamily: "Arial, sans-serif"
             ))}
           </div>
 
+           {fullScreen && accessType === "admin" &&
+             window.location.hostname === "nexus-ai-indicator.tradepilotai.pages.dev" && (
+               <LiveCandleBeta key={pair.pairAddress} pair={pair} />
+           )}
+           <p style={{ color: muted, fontSize: 12 }}>Historical USD chart • GeckoTerminal</p>
           {busy && <p>Loading market data...</p>}
 
           {chartError && (
@@ -781,6 +927,8 @@ fontFamily: "Arial, sans-serif"
     <p style={{ fontSize: 13, marginBottom: 0 }}>
       {!setup.fresh
         ? "Market data is stale. Refresh market data."
+        : !setup.continuous
+        ? "Historical candles contain gaps. No scenario shown."
         : setup.direction === "BEARISH"
         ? "Downward momentum detected. No bullish setup."
         : setup.direction === "NEUTRAL"
@@ -791,7 +939,7 @@ fontFamily: "Arial, sans-serif"
 )}
           {points.length > 1 && (
             <svg
-  viewBox="0 0 660 265"
+  viewBox={showLevels ? "0 0 660 265" : "0 0 500 265"}
   width="100%"
   style={{
     display: "block",
@@ -847,7 +995,7 @@ fontFamily: "Arial, sans-serif"
 />
 
 <text
-  x="420"
+  x="550"
   y="248"
   fill="#42e6a4"
   fontSize="15"
@@ -858,8 +1006,8 @@ fontFamily: "Arial, sans-serif"
 </text>
 
 <text
-  x="420"
-  y="261"
+  x="620"
+  y="248"
   fill="#ff647c"
   fontSize="12"
   fontWeight="bold"
@@ -1221,7 +1369,7 @@ fontFamily: "Arial, sans-serif"
   );
 }
 
-function Dashboard({ userId }) {
+function Dashboard({ userId, accessType }) {
   const [activePage, setActivePage] = useState("scanner");
   const [virtualBalance, setVirtualBalance] = useState(1000);
 const [portfolioReady, setPortfolioReady] = useState(false);
@@ -2080,7 +2228,7 @@ aria-label="Search token name or address"
                   {price(pair.priceUsd)}
                 </h2>
 
-                <TokenChart pair={pair} />
+                <TokenChart pair={pair} accessType={accessType} />
                 <a
   href={`https://dexscreener.com/solana/${pair.pairAddress}`}
   target="_blank"
@@ -2512,7 +2660,7 @@ aria-label="Search tokens for virtual portfolio"
     <h3>{pair.baseToken.name}</h3>
     <p>{pair.baseToken.symbol}</p>
     <h2>{price(pair.priceUsd)}</h2>
-    <TokenChart pair={pair} />
+    <TokenChart pair={pair} accessType={accessType} />
     <button
   onClick={() => virtualBuy(pair)}
   style={{
@@ -2806,6 +2954,7 @@ if (
       <Dashboard
   key={session.user.id}
   userId={session.user.id}
+  accessType={accessType}
 />
     </>
   );
