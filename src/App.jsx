@@ -487,25 +487,42 @@ function TokenChart({ pair, accessType }) {
 
             const c = result.candle;
 
-            if (
-              c.pair_address !== pair.pairAddress ||
-              c.timeframe !== "5m" ||
-              c.token_address !== pair.baseToken.address
-            ) return;
+            const SOL = "So11111111111111111111111111111111111111112";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
-            if (
-              tokenIdentity &&
-              tokenIdentity !== c.token_address
-            ) return;
+const reversed =
+  pair.baseToken.address === SOL &&
+  pair.quoteToken.address === USDC &&
+  c.token_address === USDC;
 
-            const bar = {
-              time: Date.parse(c.timestamp) / 1000,
-              open: Number(c.open) * rate,
-              high: Number(c.high) * rate,
-              low: Number(c.low) * rate,
-              close: Number(c.close) * rate,
-              closed: c.is_closed === true
-            };
+if (
+  c.pair_address !== pair.pairAddress ||
+  c.timeframe !== "5m" ||
+  (!reversed &&
+    c.token_address !== pair.baseToken.address)
+) return;
+
+if (
+  tokenIdentity &&
+  tokenIdentity !== c.token_address
+) return;
+
+const bar = {
+  time: Date.parse(c.timestamp) / 1000,
+  open: reversed
+    ? 1 / Number(c.open)
+    : Number(c.open) * rate,
+  high: reversed
+    ? 1 / Number(c.low)
+    : Number(c.high) * rate,
+  low: reversed
+    ? 1 / Number(c.high)
+    : Number(c.low) * rate,
+  close: reversed
+    ? 1 / Number(c.close)
+    : Number(c.close) * rate,
+  closed: c.is_closed === true
+};
 
             const age =
               Date.parse(result.received_at) -
