@@ -1861,7 +1861,8 @@ if (highActivity === true) {
   }
 
 } catch (err) {
-  console.warn("Dexploit discovery failed:", err);
+  pairs.length = 0;
+throw new Error("Risk screening unavailable");
 }
 }
     const grouped = new Map();
@@ -1923,9 +1924,53 @@ if (Number(pair.volume?.h1 || 0) < 1000) continue;
     Number(trades?.sells || 0);
 };
 
-const discovered = [...grouped.values()]
+let discovered = [...grouped.values()]
   .sort((a, b) => activityScore(b) - activityScore(a))
   .slice(0, 60);
+
+if (highActivity === true) {
+  const checked = [];
+
+  for (const pair of discovered.slice(0, 5)) {
+    try {
+      const response = await fetch(
+        `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pair.pairAddress}/ohlcv/minute?aggregate=5&limit=30&currency=usd&token=${pair.baseToken.address}`
+      );
+
+      if (response.status === 429) break;
+      if (!response.ok) continue;
+
+      const data = await response.json();
+
+      const candles = (
+        data.data?.attributes?.ohlcv_list || []
+      )
+        .filter(c => c[0] + 300 <= Date.now() / 1000)
+        .sort((a, b) => a[0] - b[0])
+        .slice(-25);
+
+      if (candles.length < 25) continue;
+
+      const green = candles.filter(
+        c => c[4] > c[1]
+      ).length;
+
+      const red = candles.filter(
+        c => c[4] < c[1]
+      ).length;
+
+      if (green / candles.length > 0.85) continue;
+      if (red / candles.length > 0.85) continue;
+
+      checked.push(pair);
+
+    } catch {
+      continue;
+    }
+  }
+
+  discovered = checked;
+}
 if (highActivity === true) {
   console.log("Total pools retrieved:", pairs.length);
   console.log("Recent pool addresses:", new Set(
