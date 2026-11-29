@@ -1,5 +1,6 @@
 
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
 import Login from "./Login";
 import Admin from "./Admin";
@@ -392,14 +393,230 @@ function RugPullDetector({ pair }) {
     </div>
   );
 }
-function TokenChart({ pair }) {
+
+let nexusStreamBusy = false;
+
+function TokenChart({ pair, accessType }) {
   const [expanded, setExpanded] = useState(false);
-  const [points, setPoints] = useState([]);
+  const [historicalPoints, setPoints] = useState([]);
   const [busy, setBusy] = useState(false);
   const [chartError, setChartError] = useState("");
-  const [period, setPeriod] = useState("hour");
+  const [period, setPeriod] = useState("minute");
+  const [indicator, setIndicator] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
+  const [updated, setUpdated] = useState(null);
 
+  const [running, setRunning] = useState(false);
+  const [liveBars, setLiveBars] = useState([]);
+  const [status, setStatus] = useState("Feed stopped");
+  const [lastUpdate, setLastUpdate] = useState(null);
+  const enabled = expanded && fullScreen && period === "minute" && accessType === "admin" && window.location.hostname === "nexus-ai-indicator.tradepilotai.pages.dev";
+  React.useEffect(() => { if (!enabled) { setRunning(false); setLiveBars([]); } }, [enabled]);
+  React.useEffect(() => {
+    if (!running || !enabled) return;
+
+    if (nexusStreamBusy) {
+      setStatus("Close the other live chart first");
+      setRunning(false);
+      return;
+    }
+
+    nexusStreamBusy = true;
+
+    let socket;
+    let cancelled = false;
+    let tokenIdentity = "";
+
+    setLiveBars([]);
+    
+    setLastUpdate(null);
+    setStatus("Connecting...");
+
+    async function connect() {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+
+        if (cancelled) return;
+
+        if (!token) {
+          throw new Error("Please sign in again");
+        }
+
+        const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/So11111111111111111111111111111111111111112");
+        if (!response.ok) throw new Error("SOL/USD rate unavailable");
+        const pairs = await response.json();
+        const sol = pairs.filter(p => p.baseToken?.address === "So11111111111111111111111111111111111111112" && Number(p.priceUsd)>0).sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0))[0];
+        const rate = Number(sol?.priceUsd);
+        if (!Number.isFinite(rate) || rate <= 0) throw new Error("SOL/USD rate unavailable");
+        if (cancelled) return;
+        const address = encodeURIComponent(pair.pairAddress);
+
+        socket = new WebSocket(
+          `wss://${window.location.host}/api/live-stream?pair=${address}`
+        );
+
+        socket.onopen = () => {
+          if (cancelled) return;
+
+          socket.send(JSON.stringify({
+            type: "auth",
+            token
+          }));
+
+          setStatus("Authenticating...");
+        };
+
+        socket.onmessage = event => {
+          if (cancelled) return;
+
+          try {
+            const result = JSON.parse(event.data);
+
+            if (result.error) {
+              setStatus(result.error);
+              setRunning(false);
+              return;
+            }
+
+            if (result.status === "subscribed") {
+              setStatus("Connected - waiting for trades");
+            }
+
+            if (result.type !== "candle") return;
+
+            const c = result.candle;
+
+            if (
+              c.pair_address !== pair.pairAddress ||
+              c.timeframe !== "5m" ||
+              c.token_address !== pair.baseToken.address
+            ) return;
+
+            if (
+              tokenIdentity &&
+              tokenIdentity !== c.token_address
+            ) return;
+
+            const bar = {
+              time: Date.parse(c.timestamp) / 1000,
+              open: Number(c.open) * rate,
+              high: Number(c.high) * rate,
+              low: Number(c.low) * rate,
+              close: Number(c.close) * rate,
+              closed: c.is_closed === true
+            };
+
+            const age =
+              Date.parse(result.received_at) -
+              bar.time * 1000;
+
+            if (
+              !Number.isFinite(age) ||
+              age < -30000 ||
+              age > 600000 ||
+              ![bar.time, bar.open, bar.high,
+                bar.low, bar.close].every(Number.isFinite) ||
+              bar.low <= 0 ||
+              bar.high < Math.max(bar.open, bar.close) ||
+              bar.low > Math.min(bar.open, bar.close)
+            ) return;
+
+            tokenIdentity = c.token_address;
+            
+
+            setLiveBars(previous => {
+              const existing = previous.find(
+                item => item.time === bar.time
+              );
+
+              if (existing?.closed && !bar.closed) {
+                return previous;
+              }
+
+              return [
+                ...previous.filter(
+                  item => item.time !== bar.time
+                ),
+                bar
+              ]
+                .sort((a, b) => a.time - b.time)
+                .slice(-48);
+            });
+
+            setLastUpdate(new Date());
+            setStatus("Receiving live candles");
+
+          } catch {}
+        };
+
+        socket.onerror = () => {
+          if (cancelled) return;
+          setStatus("Connection error");
+          setRunning(false);
+        };
+
+        socket.onclose = event => {
+          if (cancelled) return;
+          setStatus(event.reason || "Stream disconnected");
+          setRunning(false);
+        };
+
+      } catch (error) {
+        if (cancelled) return;
+        setStatus(error.message);
+        setRunning(false);
+      }
+    }
+
+    connect();
+
+    return () => {
+      cancelled = true;
+      nexusStreamBusy = false;
+
+      try {
+        socket?.close();
+      } catch {}
+    };
+
+  }, [running, enabled, pair.pairAddress, pair.baseToken.address]);
+
+  const points = React.useMemo(() => {
+    const merged = new Map(historicalPoints.map(c => [c.time,c]));
+    if (enabled) for (const bar of liveBars) merged.set(bar.time,bar);
+    return [...merged.values()].sort((a,b)=>a.time-b.time).slice(-48);
+  }, [historicalPoints,liveBars,enabled]);
+  const latestLive = enabled ? liveBars[liveBars.length-1] : null;
+  const green = "#42e6a4";
+  const red = "#ff647c";
+  const muted = "#94a3b8";
+async function fetchChartWithRetry(url) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+  cache: "no-store"
+});
+
+      if (response.ok) return response;
+
+      if (response.status !== 429 && response.status < 500) {
+        return response;
+      }
+
+      throw new Error("Market data temporarily unavailable");
+    } catch (error) {
+      if (attempt === 2) throw error;
+
+      await new Promise(resolve =>
+        setTimeout(resolve, 3000 * (attempt + 1))
+      );
+    }
+  }
+}
   async function loadChart(timeframe) {
+    setRunning(false);
+    setLiveBars([]);
     setExpanded(true);
     setPeriod(timeframe);
     setBusy(true);
@@ -407,8 +624,8 @@ function TokenChart({ pair }) {
     setPoints([]);
 
     try {
-      const response = await fetch(
-        `https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pair.pairAddress)}/ohlcv/${timeframe}?aggregate=${timeframe === "minute" ? 5 : 1}&limit=48&currency=usd`
+      const response = await fetchChartWithRetry(
+        `https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pair.pairAddress)}/ohlcv/${timeframe}?aggregate=${timeframe === "minute" ? 5 : 1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`
       );
 
       if (!response.ok) {
@@ -416,26 +633,30 @@ function TokenChart({ pair }) {
       }
 
       const data = await response.json();
-
-      const candles =
-        data.data?.attributes?.ohlcv_list || [];
+      const candles = data.data?.attributes?.ohlcv_list || [];
 
       const values = candles
-        .filter(c => Number.isFinite(Number(c[4])))
-        .sort((a, b) => a[0] - b[0])
         .map(c => ({
           time: Number(c[0]),
           open: Number(c[1]),
           high: Number(c[2]),
           low: Number(c[3]),
           close: Number(c[4])
-        }));
+        }))
+        .filter(c =>
+          Object.values(c).every(Number.isFinite) &&
+          c.low > 0 &&
+          c.high >= Math.max(c.open, c.close) &&
+          c.low <= Math.min(c.open, c.close)
+        )
+        .sort((a, b) => a.time - b.time);
 
       if (values.length < 2) {
         throw new Error("Not enough historical data");
       }
 
       setPoints(values);
+      setUpdated(new Date());
     } catch (err) {
       setChartError("Chart error: " + err.message);
     } finally {
@@ -443,31 +664,144 @@ function TokenChart({ pair }) {
     }
   }
 
- 
-  const min = Math.min(...points.map(c => c.low));
-  const max = Math.max(...points.map(c => c.high));
-  const range = max - min || 1;
-  
-  const candleWidth = 290 / Math.max(points.length, 1);
-  const risingCandles = points.filter(
-    c => c.close > c.open
-  ).length;
-  
-  const fallingCandles = points.filter(
-    c => c.close < c.open
-  ).length;
-  
-  const risingPercent = points.length
-    ? Math.round(risingCandles / points.length * 100)
-    : 0;
-  
-  const fallingPercent = points.length
-    ? Math.round(fallingCandles / points.length * 100)
-    : 0;
-  
-  const getY = (value) =>
-    150 - ((value - min) / range) * 130;
+  function ema(values, length) {
+    const k = 2 / (length + 1);
+    return values.reduce(
+      (previous, current) =>
+        current * k + previous * (1 - k),
+      values[0]
+    );
+  }
 
+  function calculateSetup() {
+    const seconds = period === "minute"
+      ? 300
+      : period === "hour" ? 3600 : 86400;
+
+    const closed = points.filter(
+      c => c.closed !== false && c.time + seconds <= Date.now() / 1000
+    );
+
+    if (closed.length < 25) return null;
+
+    const closes = closed.map(c => c.close);
+    const current = closes[closes.length - 1];
+
+    const fast = ema(closes, 9);
+    const slow = ema(closes, 21);
+
+    const ranges = closed.slice(1).map((c, i) =>
+      Math.max(
+        c.high - c.low,
+        Math.abs(c.high - closed[i].close),
+        Math.abs(c.low - closed[i].close)
+      )
+    ).slice(-14);
+
+    const atr = ranges.reduce((a, b) => a + b, 0)
+      / ranges.length;
+
+    if (!Number.isFinite(atr) || atr <= 0) return null;
+
+    const bullish = fast > slow && current > fast;
+    const bearish = fast < slow && current < fast;
+
+    const direction = bullish
+      ? "BULLISH"
+      : bearish ? "BEARISH" : "NEUTRAL";
+
+    const entryLow = current - atr * 0.5;
+    const entryHigh = current - atr * 0.2;
+    const target = current + atr * 1.5;
+    const stop = current - atr * 1.2;
+
+    const latest = closed[closed.length - 1];
+
+    const candleAge = Date.now() / 1000 - (latest.time + seconds);
+
+const continuous = closed.slice(-25).every((c, i, arr) =>
+  i === 0 || c.time - arr[i-1].time === seconds
+);
+const fresh = candleAge >= 0 && candleAge < seconds * 2;
+
+    const validSetup =
+      bullish &&
+      fresh &&
+      continuous &&
+      stop > 0 &&
+      Number(pair.liquidity?.usd || 0) >= 10000;
+
+    return {
+      direction,
+      current,
+      atr,
+      fast,
+      slow,
+      entryLow,
+      entryHigh,
+      target,
+      stop,
+      validSetup,
+      continuous,
+      fresh,
+      time: latest.time + seconds,
+      horizon: seconds * 6,
+      scenario: bullish
+        ? target
+        : bearish
+          ? Math.max(current - atr * 1.5, 0)
+          : current
+    };
+  }
+
+  const setup = calculateSetup();
+  const showProjection = indicator && !!setup && setup.fresh && setup.continuous && setup.direction !== "NEUTRAL";
+const showLevels = showProjection && setup.validSetup;
+
+  const historyEnd = showProjection ? 340 : 470;
+  const candleWidth = (historyEnd - 20) /
+    Math.max(points.length, 1);
+
+  const chartValues = points.flatMap(
+    c => [c.high, c.low]
+  );
+
+  if (showProjection) {
+    chartValues.push(setup.scenario);
+  }
+
+  if (showLevels) {
+    chartValues.push(
+      setup.target,
+      setup.stop,
+      setup.entryLow,
+      setup.entryHigh
+    );
+  }
+
+  const rawMin = points.length
+    ? Math.min(...chartValues) : 0;
+
+  const rawMax = points.length
+    ? Math.max(...chartValues) : 1;
+
+  const padding = (rawMax - rawMin || rawMax * 0.01 || 1)
+    * 0.12;
+
+  const min = rawMin - padding;
+  const max = rawMax + padding;
+
+  const getY = value =>
+    230 - ((value - min) / (max - min || 1)) * 205;
+
+  const formatPrice = value =>
+    "$" + Number(value).toPrecision(5);
+
+  const outlookColor = setup?.direction === "BULLISH"
+    ? green
+    : setup?.direction === "BEARISH"
+      ? red
+      : muted;
 
   return (
     <div style={{ marginBottom: 20 }}>
@@ -481,18 +815,91 @@ function TokenChart({ pair }) {
         {expanded ? "HIDE PRICE CHART" : "VIEW PRICE CHART"}
       </button>
 
-      {expanded && (
-        <div style={{
-          background: "#080c12",
-          border: "1px solid #243244",
-          borderRadius: 12,
-          padding: 15,
-          marginTop: 12
-        }}>
+      {expanded && ((content) =>
+  fullScreen ? createPortal(content, document.body) : content
+)(
+      <div style={{
+  background: "#080c12",
+  border: "1px solid #243244",
+  borderRadius: 12,
+  padding: fullScreen ? 24 : 12,
+  marginTop: fullScreen ? 0 : 12,
+  position: fullScreen ? "fixed" : "relative",
+  inset: fullScreen ? 0 : "auto",
+  zIndex: fullScreen ? 9999 : "auto",
+  overflowY: fullScreen ? "auto" : "visible",
+width: fullScreen ? "100vw" : "auto",
+height: fullScreen ? "100vh" : "auto",
+maxWidth: "none",
+boxSizing: "border-box",
+color: "#e8eef7",
+fontFamily: "Arial, sans-serif"
+}}>
+
+  <button
+    onClick={() => setFullScreen(!fullScreen)}
+    style={{
+      ...buttonStyle,
+      width: "100%",
+      marginBottom: 12
+    }}
+  >
+    {fullScreen
+      ? "✕ CLOSE FULL SCREEN"
+      : "⛶ EXPAND CHART"}
+  </button>
+        {fullScreen && (
+  <div style={{ marginBottom: 16 }}>
+    <div style={{
+      color: "#94a3b8",
+      fontSize: 13,
+      letterSpacing: 2
+    }}>
+      NEXUS MARKET INTELLIGENCE
+    </div>
+
+    <h1 style={{
+      fontSize: 30,
+      margin: "8px 0"
+    }}>
+      {pair.baseToken.name} ({pair.baseToken.symbol})
+      / {pair.quoteToken.symbol}
+    </h1>
+
+    <div style={{
+      color: "#42e6a4",
+      fontSize: 26,
+      fontWeight: "bold"
+    }}>
+      {formatPrice(latestLive?.close ?? pair.priceUsd)}
+    </div>
+
+    <div style={{ color: "#94a3b8", fontSize: 12 }}>
+      {latestLive ? "Last streamed price • estimated USD" : "Last scanner price"}
+    </div>
+  </div>
+)}
+        
+
+          <button
+            onClick={() => setIndicator(!indicator)}
+            aria-pressed={indicator}
+            style={{
+              ...buttonStyle,
+              width: "100%",
+              marginBottom: 12,
+              background: indicator ? "#174d3b" : "#101822",
+              boxShadow: indicator
+                ? "0 0 15px #42e6a422" : "none"
+            }}
+          >
+            ✦ NEXUS AI INDICATOR {indicator ? "ON" : "OFF"}
+          </button>
+
           <div style={{
             display: "flex",
-            gap: 8,
-            marginBottom: 15
+            gap: 6,
+            marginBottom: 12
           }}>
             {[
               ["minute", "4H"],
@@ -508,8 +915,7 @@ function TokenChart({ pair }) {
                   flex: 1,
                   padding: 8,
                   background: period === value
-                    ? "#174d3b"
-                    : "#101822"
+                    ? "#174d3b" : "#101822"
                 }}
               >
                 {label}
@@ -517,77 +923,495 @@ function TokenChart({ pair }) {
             ))}
           </div>
 
-          {busy && <p>Loading historical prices...</p>}
+           {enabled && <div style={{marginBottom:12}}>
+             <button disabled={busy} style={{...buttonStyle,width:"100%"}} onClick={() => { if (running) setStatus("Feed stopped"); setRunning(!running); }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
+             <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection.</p>
+           </div>}
+           <p style={{color:muted,fontSize:12}}>GeckoTerminal historical USD{latestLive ? " + Dexploit estimated USD live candles" : " chart"}</p>
+          {busy && <p>Loading market data...</p>}
 
           {chartError && (
-            <p style={{ color: "#ff647c" }}>
-              {chartError}
-            </p>
+            <p style={{ color: red }}>{chartError}</p>
           )}
 
+          {indicator && setup && (
+            <div style={{
+              border: "1px solid #243244",
+              borderRadius: 10,
+              padding: 12,
+              marginBottom: 12
+            }}>
+              <div style={{
+                color: green,
+                fontSize: 10,
+                letterSpacing: 2
+              }}>
+                NEXUS INTELLIGENCE • BETA
+              </div>
+
+              <h2 style={{
+                color: outlookColor,
+                margin: "8px 0"
+              }}>
+                {setup.direction === "BULLISH" ? "↗ " :
+                 setup.direction === "BEARISH" ? "↘ " : "→ "}
+                {setup.direction}
+              </h2>
+
+              <small style={{ color: muted }}>
+                Historical EMA momentum analysis
+              </small>
+            </div>
+          )}
+{indicator && setup && !showLevels && (
+  <div style={{
+    background: "#101822",
+    border: "1px solid #fbbf24",
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 12,
+    color: "#fbbf24"
+  }}>
+    <strong>NO QUALIFYING TRADE SETUP</strong>
+
+    <p style={{ fontSize: 13, marginBottom: 0 }}>
+      {!setup.fresh
+        ? "Market data is stale. Refresh market data."
+        : !setup.continuous
+        ? "Historical candles contain gaps. No scenario shown."
+        : setup.direction === "BEARISH"
+        ? "Downward momentum detected. No bullish setup."
+        : setup.direction === "NEUTRAL"
+        ? "No clear market direction detected."
+        : "Market conditions do not meet the indicator requirements."}
+    </p>
+  </div>
+)}
           {points.length > 1 && (
-            <svg viewBox="0 0 320 175" width="100%">
-              {[20, 65, 110, 155].map(y => (
-                <line
-                  key={y}
-                  x1="10"
-                  y1={y}
-                  x2="310"
-                  y2={y}
-                  stroke="#243244"
-                  strokeDasharray="4 4"
+            <svg
+  viewBox={showLevels ? "0 0 660 265" : "0 0 500 265"}
+  width="100%"
+  style={{
+    display: "block",
+    height: fullScreen ? "65vh" : "auto"
+  }}
+>
+
+              {Array.from({ length: 5 }, (_, i) => {
+                const value = min + (max - min) * i / 4;
+                return (
+                  <g key={i}>
+                    <line
+                      x1="10"
+                      x2="490"
+                      y1={getY(value)}
+                      y2={getY(value)}
+                      stroke="#243244"
+                      strokeDasharray="4 4"
+                    />
+                  </g>
+                );
+              })}
+
+              {showProjection && (
+                <rect
+                  x="350"
+                  y="15"
+                  width="140"
+                  height="220"
+                  fill="#42e6a4"
+                  opacity="0.025"
                 />
-              ))}
-             
-{points.map((c, i) => {
-  const x = 15 + i * candleWidth;
-  const color = c.close >= c.open
-    ? "#42e6a4"
-    : "#ff647c";
+              )}
+
+              {showLevels && (
+                <g>
+                  <circle
+  cx="365"
+  cy={getY(setup.entryHigh)}
+  r="5"
+  fill="#42e6a4"
+  stroke="white"
+  strokeWidth="1.5"
+/>
+
+<circle
+  cx="480"
+  cy={getY(setup.target)}
+  r="5"
+  fill="#ff647c"
+  stroke="white"
+  strokeWidth="1.5"
+/>
+
+<text
+  x="550"
+  y="248"
+  fill="#42e6a4"
+  fontSize="15"
+  fontWeight="bold"
+  textAnchor="middle"
+>
+  +{((setup.target / setup.entryHigh - 1) * 100).toFixed(2)}%
+</text>
+
+<text
+  x="620"
+  y="248"
+  fill="#ff647c"
+  fontSize="12"
+  fontWeight="bold"
+  textAnchor="middle"
+>
+  {((setup.stop / setup.entryHigh - 1) * 100).toFixed(2)}%
+</text>
+                  <rect
+  x="350"
+  y={getY(setup.target)}
+  width="140"
+  height={getY(setup.entryHigh) - getY(setup.target)}
+  fill="#42e6a4"
+  opacity="0.16"
+/>
+
+<rect
+  x="350"
+  y={getY(setup.entryHigh)}
+  width="140"
+  height={getY(setup.stop) - getY(setup.entryHigh)}
+  fill="#ff647c"
+  opacity="0.16"
+/>
+                  <rect
+                    x="350"
+                    y={getY(setup.entryHigh)}
+                    width="140"
+                    height={Math.max(
+                      getY(setup.entryLow) -
+                      getY(setup.entryHigh), 1
+                    )}
+                    fill={green}
+                    opacity="0.2"
+                  />
+
+                  {[
+                    [setup.target, "SIMULATED SELL", red, 45],
+[setup.entryHigh, "SIMULATED BUY", green, 125],
+[setup.stop, "STOP LOSS", "#fbbf24", 205]
+].map(([value, label, color, labelY]) => (
+  <g key={label}>
+    <line
+      x1="350"
+      x2="490"
+      y1={getY(value)}
+      y2={getY(value)}
+      stroke={color}
+      strokeDasharray="4 3"
+    />
+
+    <path
+      d={`M 490 ${getY(value)} L 505 ${labelY} H 515`}
+      stroke={color}
+      strokeWidth="1.2"
+      fill="none"
+    />
+
+    <rect
+      x="515"
+      y={labelY - 20}
+      width="140"
+      height="40"
+      rx="6"
+      fill="#101822"
+      stroke={color}
+    />
+
+    <text
+      x="585"
+      y={labelY - 4}
+      fill={color}
+      fontSize="11"
+      fontWeight="bold"
+      textAnchor="middle"
+    >
+      {label}
+    </text>
+
+    <text
+      x="585"
+      y={labelY + 12}
+      fill={color}
+      fontSize="12"
+      fontWeight="bold"
+      textAnchor="middle"
+    >
+      {formatPrice(value)}
+    </text>
+  </g>
+))}
+                </g>
+              )}
+{fullScreen && Array.from({ length: 5 }, (_, i) => {
+  const axisPrice = max - ((max - min) * i) / 4;
+  const y = getY(axisPrice);
 
   return (
-    <g key={c.time}>
+    <g key={`axis-${i}`}>
       <line
-        x1={x}
-        x2={x}
-        y1={getY(c.high)}
-        y2={getY(c.low)}
-        stroke={color}
-        strokeWidth="1.2"
+        x1="10"
+        x2="490"
+        y1={y}
+        y2={y}
+        stroke="#243244"
+        strokeDasharray="3 5"
+        opacity="0.5"
       />
-      <rect
-        x={x - candleWidth * 0.35}
-        y={Math.min(getY(c.open), getY(c.close))}
-        width={candleWidth * 0.7}
-        height={Math.max(
-          Math.abs(getY(c.open) - getY(c.close)),
-          1
-        )}
-        fill={color}
-        rx="0.5"
-      />
+
+      <text
+        x="12"
+        y={y - 5}
+        fill="#94a3b8"
+        fontSize="9"
+        fontWeight="bold"
+      >
+        {formatPrice(axisPrice)}
+      </text>
     </g>
   );
 })}
+              {points.map((c, i) => {
+                const x = 20 + i * candleWidth;
+                const color = c.close >= c.open
+                  ? green : red;
 
-<text x="15" y="170" fill="#42e6a4" fontSize="10">
-  Rising candles: {risingPercent}%
-</text>
+                return (
+                  <g key={c.time}>
+                    <line
+                      x1={x}
+                      x2={x}
+                      y1={getY(c.high)}
+                      y2={getY(c.low)}
+                      stroke={color}
+                      strokeWidth="1.2"
+                    />
+                    <rect
+                      x={x - candleWidth * 0.35}
+                      y={Math.min(
+                        getY(c.open), getY(c.close)
+                      )}
+                      width={candleWidth * 0.7}
+                      height={Math.max(
+                        Math.abs(
+                          getY(c.open) - getY(c.close)
+                        ), 1
+                      )}
+                      fill={color}
+                      rx="0.5"
+                    />
+                  </g>
+                );
+              })}
 
-<text x="305" y="170" fill="#ff647c"
-  fontSize="10" textAnchor="end">
-  Falling candles: {fallingPercent}%
-</text>
+              {showProjection && (
+                <g>
+                  <line
+                    x1="350"
+                    x2="350"
+                    y1="10"
+                    y2="240"
+                    stroke={muted}
+                    strokeDasharray="3 4"
+                  />
+
+                  <text
+                    x="350"
+                    y="10"
+                    fill={muted}
+                    fontSize="9"
+                    textAnchor="middle"
+                  >
+                    SCENARIO
+                  </text>
+
+                  <path
+                    d={`M 350 ${getY(setup.current)}
+                        L 490 ${getY(setup.scenario)}`}
+                    fill="none"
+                    stroke={outlookColor}
+                    strokeWidth="2"
+                    strokeDasharray="6 5"
+                  />
+
+                  <circle
+                    cx="490"
+                    cy={getY(setup.scenario)}
+                    r="3"
+                    fill={outlookColor}
+                  />
+
+                  <text
+                    x="420"
+                    y="255"
+                    fill={muted}
+                    fontSize="9"
+                    textAnchor="middle"
+                  >
+                    Hypothetical path
+                  </text>
+                </g>
+              )}
+
+              <text
+                x="15"
+                y="255"
+                fill={muted}
+                fontSize="10"
+              >
+                {latestLive ? "Historical + streamed candles" : "Historical candles"}
+              </text>
 
             </svg>
           )}
 
+          {indicator && !busy && !setup && !chartError && (
+            <p style={{ color: muted, fontSize: 12 }}>
+              Insufficient completed candles for analysis.
+            </p>
+          )}
+
+          {indicator && setup && !setup.fresh && (
+            <p style={{ color: "#fbbf24", fontSize: 12 }}>
+              Market data is stale. Refresh before analysis.
+            </p>
+          )}
+
+          {showLevels && (
+            <div style={{
+              display: "grid",
+              gap: 8,
+              marginTop: 10
+            }}>
+              {[
+                [
+                  "HYPOTHETICAL BUY ZONE",
+                  `${formatPrice(setup.entryLow)} – ${formatPrice(setup.entryHigh)}`,
+                  green
+                ],
+                [
+                  "HYPOTHETICAL SELL TARGET",
+                  formatPrice(setup.target),
+                  red
+                ],
+                [
+                  "STOP-LOSS REFERENCE",
+                  formatPrice(setup.stop),
+                  "#fbbf24"
+                ]
+              ].map(([label, value, color]) => (
+                <div key={label} style={{
+                  background: "#101822",
+                  border: `1px solid ${color}44`,
+                  borderRadius: 8,
+                  padding: 10
+                }}>
+                  <div style={{
+                    color,
+                    fontSize: 10,
+                    letterSpacing: 1
+                  }}>
+                    {label}
+                  </div>
+                  <strong style={{
+                    color,
+                    fontSize: 15,
+                    overflowWrap: "anywhere"
+                  }}>
+                    {value}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {indicator && setup && !setup.validSetup && (
+            <p style={{
+              color: "#fbbf24",
+              fontSize: 12
+            }}>
+              Illustrative levels only — no qualifying bullish setup.
+            </p>
+          )}
+
+          {indicator && setup && (
+            <div style={{
+              background: "#101822",
+              borderRadius: 8,
+              padding: 12,
+              marginTop: 12
+            }}>
+              <strong style={{
+                color: green,
+                fontSize: 11
+              }}>
+                ✦ NEXUS ANALYSIS
+              </strong>
+
+              <p style={{
+                color: muted,
+                fontSize: 12,
+                lineHeight: 1.6
+              }}>
+                {setup.direction === "BULLISH"
+                  ? "The 9-period EMA is above the 21-period EMA, and the latest completed close is above the faster EMA."
+                  : setup.direction === "BEARISH"
+                    ? "The faster EMA is below the slower EMA, with price showing negative historical momentum."
+                    : "The moving averages do not confirm a clear directional trend."}
+                {" "}Scenario levels use recent average true range.
+                They are illustrative, not validated forecasts.
+              </p>
+
+              <p style={{
+                color: muted,
+                fontSize: 11
+              }}>
+                Scenario horizon: {
+                  period === "minute" ? "30 minutes" :
+                  period === "hour" ? "6 hours" : "6 days"
+                }
+              </p>
+
+              <p style={{
+                color: muted,
+                fontSize: 10
+              }}>
+                Based on completed candles through {
+                  new Date(setup.time * 1000).toLocaleString()
+                }.
+              </p>
+            </div>
+          )}
+
+          <button
+            disabled={busy}
+            onClick={() => loadChart(period)}
+            style={{
+              ...buttonStyle,
+              width: "100%",
+              marginTop: 12,
+              fontSize: 11
+            }}
+          >
+            ↻ REFRESH MARKET DATA
+          </button>
+
           <p style={{
-            color: "#94a3b8",
-            fontSize: 10
+            color: muted,
+            fontSize: 10,
+            lineHeight: 1.5
           }}>
-            Historical closing prices in USD.
-            Source: GeckoTerminal.
+            Source: GeckoTerminal. {latestLive && "Dexploit live prices use an approximate fixed SOL/USD rate for this session."}
+            {updated && ` Retrieved: ${updated.toLocaleTimeString()}.`}
+            {indicator && " Experimental rule-based indicator for research and simulated trading only. Not a trained AI forecast. Accuracy has not been validated."}
           </p>
         </div>
       )}
@@ -595,8 +1419,7 @@ function TokenChart({ pair }) {
   );
 }
 
-
-function Dashboard({ userId }) {
+function Dashboard({ userId, accessType }) {
   const [activePage, setActivePage] = useState("scanner");
   const [virtualBalance, setVirtualBalance] = useState(1000);
 const [portfolioReady, setPortfolioReady] = useState(false);
@@ -943,93 +1766,121 @@ React.useEffect(() => {
     }
   }
 
-  async function discoverTokens() {
-    setLoading(true);
-    setError("");
-    setTokens([]);
-    setMode("discovery");
-    setCategory("all");
+async function discoverTokens() {
+  setLoading(true);
+  setError("");
+  setTokens([]);
+  setMode("discovery");
+  setCategory("all");
 
-    try {
-      const response = await fetch(
-        `${API}/token-profiles/latest/v1`
-      );
+  try {
+    async function getData(url) {
+      try {
+        const response = await fetch(url);
+        if (!response.ok) return [];
 
-      if (!response.ok) {
-        throw new Error("Discovery unavailable");
+        const data = await response.json();
+        return Array.isArray(data)
+          ? data
+          : data.pairs || [];
+      } catch {
+        return [];
       }
-
-      const profiles = await response.json();
-
-      const addresses = [
-        ...new Set(
-          profiles
-            .filter((token) => token.chainId === "solana")
-            .map((token) => token.tokenAddress)
-            .filter(Boolean)
-        ),
-      ].slice(0, 30);
-
-      if (!addresses.length) {
-        throw new Error("No Solana profiles");
-      }
-
-      const marketResponse = await fetch(
-        `${API}/tokens/v1/solana/${addresses.join(",")}`
-      );
-
-      if (!marketResponse.ok) {
-        throw new Error("Market data unavailable");
-      }
-
-      const pairs = await marketResponse.json();
-
-      const grouped = new Map();
-
-      pairs.forEach((pair) => {
-        const address = pair.baseToken?.address;
-
-        if (!address || !addresses.includes(address)) return;
-
-        const symbol = pair.baseToken?.symbol?.toUpperCase();
-
-        if (["SOL", "WSOL", "USDC", "USDT"].includes(symbol)) {
-          return;
-        }
-
-        const previous = grouped.get(address);
-
-        if (
-          !previous ||
-          (pair.liquidity?.usd || 0) >
-            (previous.liquidity?.usd || 0)
-        ) {
-          grouped.set(address, pair);
-        }
-      });
-
-      const discovered = Array.from(grouped.values());
-
-      discovered.sort(
-        (a, b) =>
-          (b.pairCreatedAt || 0) -
-          (a.pairCreatedAt || 0)
-      );
-
-      setTokens(discovered);
-      setLastUpdated(new Date());
-
-      if (!discovered.length) {
-        setError("No matching token profiles found.");
-      }
-    } catch (err) {
-      console.error(err);
-      setError("Discovery failed. Please try again.");
-    } finally {
-      setLoading(false);
     }
-  }
 
+    const sources = await Promise.all([
+      getData(`${API}/token-profiles/latest/v1`),
+      getData(`${API}/token-boosts/latest/v1`),
+      getData(`${API}/token-boosts/top/v1`)
+    ]);
+
+    const addresses = [...new Set(
+      sources.flat()
+        .filter(t => t.chainId === "solana")
+        .map(t => t.tokenAddress)
+        .filter(Boolean)
+    )].slice(0, 120);
+
+    const requests = [];
+
+    for (let i = 0; i < addresses.length; i += 30) {
+      requests.push(
+        getData(
+          `${API}/tokens/v1/solana/${addresses.slice(i, i + 30).join(",")}`
+        )
+      );
+    }
+
+    const keywords = [
+      "BONK", "WIF", "POPCAT", "JUP",
+      "SOL", "FARTCOIN", "PENGU",
+      "MEW", "BOME", "PNUT",
+      "GOAT", "MOODENG", "TRUMP",
+      "RAY", "ORCA", "JTO",
+      "PYTH", "PUMP", "DRIFT",
+      "SOL/USDC"
+    ];
+
+    for (const keyword of keywords) {
+      requests.push(
+        getData(
+          `${API}/latest/dex/search?q=${encodeURIComponent(keyword)}`
+        )
+      );
+    }
+
+    const pairs = (await Promise.all(requests)).flat();
+    const grouped = new Map();
+
+    for (const pair of pairs) {
+      if (pair.chainId !== "solana") continue;
+
+      const address = pair.baseToken?.address;
+      const liquidity = Number(pair.liquidity?.usd || 0);
+      const volume = Number(pair.volume?.h24 || 0);
+      const trades =
+        Number(pair.txns?.h1?.buys || 0) +
+        Number(pair.txns?.h1?.sells || 0);
+
+      if (!address || liquidity < 10000) continue;
+      if (!pair.pairCreatedAt) continue;
+      if (Date.now() - pair.pairCreatedAt < 3 * 3600000) continue;
+      if (volume < 1000 || trades < 5) continue;
+      if (!(Number(pair.priceUsd) > 0)) continue;
+
+      const previous = grouped.get(address);
+
+      if (
+        !previous ||
+        liquidity > Number(previous.liquidity?.usd || 0)
+      ) {
+        grouped.set(address, pair);
+      }
+    }
+
+    const discovered = [...grouped.values()]
+      .sort((a, b) =>
+        (b.txns?.h1?.buys || 0) +
+        (b.txns?.h1?.sells || 0) -
+        (a.txns?.h1?.buys || 0) -
+        (a.txns?.h1?.sells || 0)
+      )
+      .slice(0, 60);
+
+    setTokens(discovered);
+    setLastUpdated(new Date());
+
+    if (!discovered.length) {
+      setError("No matching active tokens found.");
+    }
+
+  } catch (err) {
+    console.error(err);
+    setError("Discovery failed. Please try again.");
+  } finally {
+    setLoading(false);
+  }
+}
   const visibleTokens = tokens.filter((pair) => {
     const age = tokenAge(pair);
 
@@ -1455,7 +2306,7 @@ aria-label="Search token name or address"
                   {price(pair.priceUsd)}
                 </h2>
 
-                <TokenChart pair={pair} />
+                <TokenChart pair={pair} accessType={accessType} />
                 <a
   href={`https://dexscreener.com/solana/${pair.pairAddress}`}
   target="_blank"
@@ -1887,7 +2738,7 @@ aria-label="Search tokens for virtual portfolio"
     <h3>{pair.baseToken.name}</h3>
     <p>{pair.baseToken.symbol}</p>
     <h2>{price(pair.priceUsd)}</h2>
-    <TokenChart pair={pair} />
+    <TokenChart pair={pair} accessType={accessType} />
     <button
   onClick={() => virtualBuy(pair)}
   style={{
@@ -2181,6 +3032,7 @@ if (
       <Dashboard
   key={session.user.id}
   userId={session.user.id}
+  accessType={accessType}
 />
     </>
   );
