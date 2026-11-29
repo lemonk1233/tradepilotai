@@ -1766,7 +1766,7 @@ React.useEffect(() => {
     }
   }
 
-async function discoverTokens() {
+async function discoverTokens(highActivity = false) {
   setLoading(true);
   setError("");
   setTokens([]);
@@ -1844,7 +1844,21 @@ async function discoverTokens() {
 
       if (!address || liquidity < 10000) continue;
       if (!pair.pairCreatedAt) continue;
-      if (Date.now() - pair.pairCreatedAt < 3 * 3600000) continue;
+     const ageHours =
+  (Date.now() - pair.pairCreatedAt) / 3600000;
+
+if (ageHours < 3) continue;
+
+if (highActivity === true) {
+  if (ageHours > 18) continue;
+
+  const recentTrades =
+    Number(pair.txns?.m5?.buys || 0) +
+    Number(pair.txns?.m5?.sells || 0);
+
+  if (recentTrades < 20) continue;
+  if (Number(pair.volume?.h1 || 0) < 5000) continue;
+}
       if (volume < 1000 || trades < 5) continue;
       if (!(Number(pair.priceUsd) > 0)) continue;
 
@@ -1858,14 +1872,18 @@ async function discoverTokens() {
       }
     }
 
-    const discovered = [...grouped.values()]
-      .sort((a, b) =>
-        (b.txns?.h1?.buys || 0) +
-        (b.txns?.h1?.sells || 0) -
-        (a.txns?.h1?.buys || 0) -
-        (a.txns?.h1?.sells || 0)
-      )
-      .slice(0, 60);
+    const activityScore = (pair) => {
+  const trades = highActivity === true
+    ? pair.txns?.m5
+    : pair.txns?.h1;
+
+  return Number(trades?.buys || 0) +
+    Number(trades?.sells || 0);
+};
+
+const discovered = [...grouped.values()]
+  .sort((a, b) => activityScore(b) - activityScore(a))
+  .slice(0, 60);
 
     setTokens(discovered);
     setLastUpdated(new Date());
@@ -2064,18 +2082,35 @@ aria-label="Search token name or address"
           </form>
 
           <button
-            onClick={discoverTokens}
-            disabled={loading}
-            style={{
-              ...buttonStyle,
-              width: "100%",
-              marginTop: 15,
-            }}
-          >
-            {loading
-              ? "RETRIEVING MARKET DATA..."
-              : "✦ AI TOKEN DISCOVERY"}
-          </button>
+  onClick={() => discoverTokens(false)}
+  disabled={loading}
+  style={{
+    ...buttonStyle,
+    width: "100%",
+    marginTop: 15,
+  }}
+>
+  {loading
+    ? "RETRIEVING MARKET DATA..."
+    : "✦ AI TOKEN DISCOVERY"}
+</button>
+
+<button
+  onClick={() => discoverTokens(true)}
+  disabled={loading}
+  style={{
+    ...buttonStyle,
+    width: "100%",
+    marginTop: 10,
+    background: "#302710",
+    color: "#facc15",
+    border: "1px solid #eab308",
+  }}
+>
+  {loading
+    ? "RETRIEVING MARKET DATA..."
+    : "⚡ HIGH ACTIVITY DISCOVERY"}
+</button>
 
           <p
             style={{
