@@ -405,17 +405,12 @@ function TokenChart({ pair, accessType }) {
   const [indicator, setIndicator] = useState(false);
   const [fullScreen, setFullScreen] = useState(false);
   const [updated, setUpdated] = useState(null);
-const [demoMode, setDemoMode] = useState(false);
 
-const demoAllowed =
-  accessType === "admin" &&
-  window.location.hostname ===
-    "nexus-ai-indicator.tradepilotai.pages.dev";
   const [running, setRunning] = useState(false);
   const [liveBars, setLiveBars] = useState([]);
   const [status, setStatus] = useState("Feed stopped");
   const [lastUpdate, setLastUpdate] = useState(null);
-  const enabled = !demoMode && expanded && fullScreen && period === "minute" && accessType === "admin" && window.location.hostname === "nexus-ai-indicator.tradepilotai.pages.dev";
+  const enabled = expanded && fullScreen && period === "minute" && accessType === "admin" && window.location.hostname === "nexus-ai-indicator.tradepilotai.pages.dev";
   React.useEffect(() => { if (!enabled) { setRunning(false); setLiveBars([]); } }, [enabled]);
   React.useEffect(() => {
     if (!running || !enabled) return;
@@ -492,42 +487,25 @@ const demoAllowed =
 
             const c = result.candle;
 
-            const SOL = "So11111111111111111111111111111111111111112";
-const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+            if (
+              c.pair_address !== pair.pairAddress ||
+              c.timeframe !== "5m" ||
+              c.token_address !== pair.baseToken.address
+            ) return;
 
-const reversed =
-  pair.baseToken.address === SOL &&
-  pair.quoteToken.address === USDC &&
-  c.token_address === USDC;
+            if (
+              tokenIdentity &&
+              tokenIdentity !== c.token_address
+            ) return;
 
-if (
-  c.pair_address !== pair.pairAddress ||
-  c.timeframe !== "5m" ||
-  (!reversed &&
-    c.token_address !== pair.baseToken.address)
-) return;
-
-if (
-  tokenIdentity &&
-  tokenIdentity !== c.token_address
-) return;
-
-const bar = {
-  time: Date.parse(c.timestamp) / 1000,
-  open: reversed
-    ? 1 / Number(c.open)
-    : Number(c.open) * rate,
-  high: reversed
-    ? 1 / Number(c.low)
-    : Number(c.high) * rate,
-  low: reversed
-    ? 1 / Number(c.high)
-    : Number(c.low) * rate,
-  close: reversed
-    ? 1 / Number(c.close)
-    : Number(c.close) * rate,
-  closed: c.is_closed === true
-};
+            const bar = {
+              time: Date.parse(c.timestamp) / 1000,
+              open: Number(c.open) * rate,
+              high: Number(c.high) * rate,
+              low: Number(c.low) * rate,
+              close: Number(c.close) * rate,
+              closed: c.is_closed === true
+            };
 
             const age =
               Date.parse(result.received_at) -
@@ -605,31 +583,10 @@ const bar = {
   }, [running, enabled, pair.pairAddress, pair.baseToken.address]);
 
   const points = React.useMemo(() => {
-    if (demoAllowed && demoMode) {
-  const seconds = period === "minute"
-    ? 300
-    : period === "hour" ? 3600 : 86400;
-
-  const end = Math.floor(Date.now() / 1000 / seconds) * seconds;
-
-  return Array.from({ length: 48 }, (_, i) => {
-    const open = 1 + i * 0.008;
-    const close = open + 0.006;
-
-    return {
-      time: end - (48 - i) * seconds,
-      open,
-      high: close + 0.003,
-      low: open - 0.003,
-      close,
-      closed: true
-    };
-  });
-}
     const merged = new Map(historicalPoints.map(c => [c.time,c]));
     if (enabled) for (const bar of liveBars) merged.set(bar.time,bar);
     return [...merged.values()].sort((a,b)=>a.time-b.time).slice(-48);
-  }, [historicalPoints, liveBars, enabled, demoAllowed, demoMode, period]);
+  }, [historicalPoints,liveBars,enabled]);
   const latestLive = enabled ? liveBars[liveBars.length-1] : null;
   const green = "#42e6a4";
   const red = "#ff647c";
@@ -938,42 +895,7 @@ fontFamily: "Arial, sans-serif"
           >
             ✦ NEXUS AI INDICATOR {indicator ? "ON" : "OFF"}
           </button>
-{demoAllowed && (
-  <>
-    <button
-      disabled={busy}
-      onClick={() => {
-        setRunning(false);
-        setLiveBars([]);
-        setDemoMode(!demoMode);
-        setIndicator(true);
-      }}
-      style={{
-        ...buttonStyle,
-        width: "100%",
-        marginBottom: 12,
-        background: "#382b12",
-        color: "#fbbf24",
-        border: "1px solid #fbbf24"
-      }}
-    >
-      {demoMode ? "EXIT DEMO" : "TEST BULLISH DEMO"}
-    </button>
 
-    {demoMode && (
-      <div style={{
-        color: "#fbbf24",
-        padding: 12,
-        marginBottom: 12,
-        border: "1px solid #fbbf24",
-        borderRadius: 10
-      }}>
-        DEMO MODE — Fictional prices.
-        Not actual market data.
-      </div>
-    )}
-  </>
-)}
           <div style={{
             display: "flex",
             gap: 6,
