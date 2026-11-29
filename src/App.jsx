@@ -1832,45 +1832,36 @@ async function discoverTokens(highActivity = false) {
     const pairs = (await Promise.all(requests)).flat();
 
 if (highActivity === true) {
-  const newPools = new Set();
-
-try {
-  const response = await fetch("/api/discovery-pools");
+ try {
+  const response = await fetch(
+    "/api/dexploit-discovery"
+  );
 
   if (!response.ok) {
-    throw new Error("Discovery API unavailable");
+    throw new Error("Dexploit unavailable");
   }
 
   const data = await response.json();
 
-  console.log("Backend pools:", data.pools?.length || 0);
-  console.log("Rate limited:", data.rateLimited);
+  const mints = [...new Set(data.mints || [])]
+    .filter(Boolean)
+    .slice(0, 200);
 
-  for (const pool of data.pools || []) {
-    const age =
-      (Date.now() - Date.parse(pool.pool_created_at)) / 3600000;
+  console.log("Dexploit candidates:", mints.length);
 
-    if (age >= 3 && age <= 18 && pool.address) {
-      newPools.add(pool.address);
-    }
-  }
-
-  console.log("Eligible backend pools:", newPools.size);
-
-} catch (err) {
-  console.warn("Backend discovery failed:", err);
-}
-  const poolAddresses = [...newPools];
-
-  for (let i = 0; i < poolAddresses.length; i += 30) {
-    const batch = poolAddresses.slice(i, i + 30);
+  for (let i = 0; i < mints.length; i += 30) {
+    const batch = mints.slice(i, i + 30);
 
     const extraPairs = await getData(
-      `${API}/latest/dex/pairs/solana/${batch.join(",")}`
+      `${API}/tokens/v1/solana/${batch.join(",")}`
     );
 
     pairs.push(...extraPairs);
   }
+
+} catch (err) {
+  console.warn("Dexploit discovery failed:", err);
+}
 }
     const grouped = new Map();
 
