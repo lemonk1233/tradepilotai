@@ -1766,93 +1766,98 @@ React.useEffect(() => {
     }
   }
 
-  async function discoverTokens() {
-    setLoading(true);
-    setError("");
-    setTokens([]);
-    setMode("discovery");
-    setCategory("all");
+ async function discoverTokens() {
+  setLoading(true);
+  setError("");
+  setTokens([]);
+  setMode("discovery");
+  setCategory("all");
 
-    try {
-      const response = await fetch(
-        `${API}/token-profiles/latest/v1`
-      );
+  try {
+    const response = await fetch(
+      `${API}/token-profiles/latest/v1`
+    );
 
-      if (!response.ok) {
-        throw new Error("Discovery unavailable");
-      }
-
-      const profiles = await response.json();
-
-      const addresses = [
-        ...new Set(
-          profiles
-            .filter((token) => token.chainId === "solana")
-            .map((token) => token.tokenAddress)
-            .filter(Boolean)
-        ),
-      ].slice(0, 30);
-
-      if (!addresses.length) {
-        throw new Error("No Solana profiles");
-      }
-
-      const marketResponse = await fetch(
-        `${API}/tokens/v1/solana/${addresses.join(",")}`
-      );
-
-      if (!marketResponse.ok) {
-        throw new Error("Market data unavailable");
-      }
-
-      const pairs = await marketResponse.json();
-
-      const grouped = new Map();
-
-      pairs.forEach((pair) => {
-        const address = pair.baseToken?.address;
-
-        if (!address || !addresses.includes(address)) return;
-
-        const symbol = pair.baseToken?.symbol?.toUpperCase();
-
-        if (["SOL", "WSOL", "USDC", "USDT"].includes(symbol)) {
-          return;
-        }
-
-        const previous = grouped.get(address);
-
-        if (
-          !previous ||
-          (pair.liquidity?.usd || 0) >
-            (previous.liquidity?.usd || 0)
-        ) {
-          grouped.set(address, pair);
-        }
-      });
-
-      const discovered = Array.from(grouped.values());
-
-      discovered.sort(
-        (a, b) =>
-          (b.pairCreatedAt || 0) -
-          (a.pairCreatedAt || 0)
-      );
-
-      setTokens(discovered);
-      setLastUpdated(new Date());
-
-      if (!discovered.length) {
-        setError("No matching token profiles found.");
-      }
-    } catch (err) {
-      console.error(err);
-      setError("Discovery failed. Please try again.");
-    } finally {
-      setLoading(false);
+    if (!response.ok) {
+      throw new Error("Discovery unavailable");
     }
-  }
 
+    const profiles = await response.json();
+
+    const addresses = [...new Set(
+      profiles
+        .filter(token => token.chainId === "solana")
+        .map(token => token.tokenAddress)
+        .filter(Boolean)
+    )].slice(0, 30);
+
+    const searches = await Promise.allSettled([
+      addresses.length
+        ? fetch(`${API}/tokens/v1/solana/${addresses.join(",")}`)
+        : Promise.resolve(null),
+      fetch(`${API}/latest/dex/search?q=BONK`),
+      fetch(`${API}/latest/dex/search?q=WIF`),
+      fetch(`${API}/latest/dex/search?q=POPCAT`),
+      fetch(`${API}/latest/dex/search?q=JUP`),
+      fetch(`${API}/latest/dex/search?q=SOL`)
+    ].map(async request => {
+      const res = await request;
+      if (!res?.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : data.pairs || [];
+    }));
+
+    const pairs = searches.flatMap(result =>
+      result.status === "fulfilled" ? result.value : []
+    );
+
+    const grouped = new Map();
+
+    for (const pair of pairs) {
+      if (pair.chainId !== "solana") continue;
+
+      const address = pair.baseToken?.address;
+      const liquidity = Number(pair.liquidity?.usd || 0);
+      const volume = Number(pair.volume?.h1 || 0);
+      const trades =
+        Number(pair.txns?.h1?.buys || 0) +
+        Number(pair.txns?.h1?.sells || 0);
+
+      if (!address || liquidity < 10000) continue;
+      if (!pair.pairCreatedAt) continue;
+      if (Date.now() - pair.pairCreatedAt < 4 * 3600000) continue;
+      if (volume < 500 || trades < 20) continue;
+
+      const previous = grouped.get(address);
+
+      if (!previous || liquidity > Number(previous.liquidity?.usd || 0)) {
+        grouped.set(address, pair);
+      }
+    }
+
+    const discovered = [...grouped.values()]
+      .sort((a, b) =>
+        (b.txns?.h1?.buys || 0) +
+        (b.txns?.h1?.sells || 0) -
+        (a.txns?.h1?.buys || 0) -
+        (a.txns?.h1?.sells || 0)
+      )
+      .slice(0, 20);
+
+    setTokens(discovered);
+    setLastUpdated(new Date());
+
+    if (!discovered.length) {
+      setError("No active tokens matched the discovery filters.");
+    }
+
+  } catch (err) {
+    console.error(err);
+    setError("Discovery failed. Please try again.");
+  } finally {
+    setLoading(false);
+  }
+}
   const visibleTokens = tokens.filter((pair) => {
     const age = tokenAge(pair);
 
