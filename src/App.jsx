@@ -1930,7 +1930,7 @@ let discovered = [...grouped.values()]
 
 if (highActivity === true) {
   const checked = [];
-
+console.log("Candidates before candle screening:", discovered.length);
   for (const pair of discovered.slice(0, 5)) {
     try {
       const response = await fetch(
@@ -1959,8 +1959,13 @@ if (highActivity === true) {
         c => c[4] < c[1]
       ).length;
 
-      if (green / candles.length > 0.85) continue;
-      if (red / candles.length > 0.85) continue;
+      console.log("Candle screening:", {
+  greenRatio: green / candles.length,
+  redRatio: red / candles.length
+});
+
+if (green / candles.length > 0.85) continue;
+if (red / candles.length > 0.85) continue;
 
       checked.push(pair);
 
