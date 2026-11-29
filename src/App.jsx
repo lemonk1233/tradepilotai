@@ -599,17 +599,7 @@ function LiveCandleBeta({ pair }) {
 
   const y = value =>
     190 - ((value - low) / range) * 160;
-    ? Math.min(...bars.map(b => b.low))
-    : 0;
-
-  const high = bars.length
-    ? Math.max(...bars.map(b => b.high))
-    : 1;
-
-  const range = high - low || high * 0.001 || 1;
-
-  const y = value =>
-    190 - ((value - low) / range) * 160;
+    
 
   const spacing = 440 / Math.max(bars.length, 12);
 
