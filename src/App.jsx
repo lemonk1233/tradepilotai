@@ -1950,6 +1950,17 @@ console.log("Candidates before candle screening:", discovered.length);
         .slice(-25);
 
       if (candles.length < 25) continue;
+      const continuous = candles.every(
+  (c, i) =>
+    i === 0 || c[0] - candles[i - 1][0] === 300
+);
+
+if (!continuous) continue;
+
+const latest = candles[candles.length - 1];
+const age = Date.now() / 1000 - (latest[0] + 300);
+
+if (age < 0 || age >= 600) continue;
 
       const green = candles.filter(
         c => c[4] > c[1]
