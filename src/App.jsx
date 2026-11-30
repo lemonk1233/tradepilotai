@@ -1976,7 +1976,7 @@ let discovered = [...grouped.values()]
 if (highActivity === true) {
   const checked = [];
 console.log("Candidates before candle screening:", discovered.length);
-  for (const pair of discovered.slice(0, 5)) {
+  for (const pair of discovered.slice(0, 10)) {
     try {
       const response = await fetch(
         `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pair.pairAddress}/ohlcv/minute?aggregate=5&limit=30&currency=usd&token=${pair.baseToken.address}`
