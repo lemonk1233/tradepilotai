@@ -2218,7 +2218,7 @@ if (highActivity === true) {
         <p style={{ color: theme.muted }}>
           Live market research, momentum and risk analysis.
         </p>
-
+<InstallApp />
         <div
           style={{
             background: theme.panel,
