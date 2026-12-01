@@ -1,0 +1,12 @@
+{
+  "name": "TradePilot AI",
+  "short_name": "TradePilot",
+  "description": "AI-powered crypto market analysis",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080c12",
+  "theme_color": "#080c12",
+  "lang": "en"
+}
