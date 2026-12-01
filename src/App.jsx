@@ -7,7 +7,7 @@ import Admin from "./Admin";
 import AccessGate from "./AccessGate";
 import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
-
+import InstallApp from "./InstallApp";
 const API = "https://api.dexscreener.com";
 
 const theme = {
