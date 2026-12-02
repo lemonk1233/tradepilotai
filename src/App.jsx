@@ -1,4 +1,3 @@
-
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
@@ -1450,7 +1449,46 @@ fontFamily: "Arial, sans-serif"
   );
 }
 
-function Dashboard({ userId, accessType }) {
+function Dashboard({ userId, accessType, isPro, onUpgrade }) {
+  const [usage, setUsage] = useState(null);
+  const [usageError, setUsageError] = useState("");
+  const requestBusy = React.useRef(false);
+  async function readUsage() {
+    const now = new Date();
+    now.setUTCHours(0, 0, 0, 0);
+    now.setUTCDate(now.getUTCDate() - (now.getUTCDay() + 6) % 7);
+    const { data, error } = await supabase.from("weekly_usage")
+      .select("token_searches,ai_discoveries")
+      .eq("user_id", userId).eq("week_start", now.toISOString().slice(0, 10)).maybeSingle();
+    if (error) throw error;
+    setUsage({ searches_remaining: Math.max(0, 10 - (data?.token_searches ?? 0)),
+      discoveries_remaining: Math.max(0, 15 - (data?.ai_discoveries ?? 0)) });
+    setUsageError("");
+  }
+  React.useEffect(() => {
+    if (isPro) return;
+    const refresh = () => readUsage().catch(() => setUsageError("Usage unavailable. Refresh to retry."));
+    refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => clearInterval(timer);
+  }, [userId, isPro]);
+  async function consumeUsage(action) {
+    if (isPro) return true;
+    const { data, error } = await supabase.rpc("consume_weekly_usage", { p_action: action });
+    if (error || !data || typeof data.allowed !== "boolean") {
+      setUsageError("Could not verify your weekly allowance. Try again.");
+      return false;
+    }
+    setUsage(data);
+    setUsageError(data.allowed ? "" : "Weekly limit reached. Upgrade to Pro or wait until Monday UTC.");
+    return data.allowed;
+  }
+  function LockedFeature({ name }) {
+    return <div style={{ background: theme.panel, border: `1px solid ${theme.border}`, padding: 16, borderRadius: 12, margin: "12px 0" }}>
+      <strong style={{color: theme.muted}}>🔒 {name} — PRO</strong>
+      <button style={{...buttonStyle, width: "100%", marginTop: 12}} onClick={onUpgrade}>UPGRADE TO PRO</button>
+    </div>;
+  }
   const [activePage, setActivePage] = useState("scanner");
   const [virtualBalance, setVirtualBalance] = useState(1000);
 const [portfolioReady, setPortfolioReady] = useState(false);
@@ -1462,6 +1500,7 @@ const [portfolioTokens, setPortfolioTokens] = useState([]);
 const [portfolioLoading, setPortfolioLoading] = useState(false);
 const [portfolioError, setPortfolioError] = useState("");
 async function refreshHoldings() {
+  if (!isPro) return;
   if (!portfolioReady || portfolioSyncError) return;
   const updatedHoldings = await Promise.all(
     holdings.map(async holding => {
@@ -1501,6 +1540,7 @@ async function refreshHoldings() {
 }
 
 function virtualSell(index) {
+  if (!isPro) return;
   if (!portfolioReady || portfolioSyncError) {
     alert("Portfolio unavailable. Please refresh the page.");
     return;
@@ -1538,6 +1578,7 @@ function virtualSell(index) {
   });
 }
 function virtualBuy(pair) {
+  if (!isPro) return;
   if (!portfolioReady || portfolioSyncError) {
     alert("Portfolio unavailable. Please refresh the page.");
     return;
@@ -1590,6 +1631,7 @@ function virtualBuy(pair) {
   });
 }
 async function searchPortfolioTokens() {
+  if (!isPro) return;
   if (!portfolioQuery.trim()) return;
 
   setPortfolioLoading(true);
@@ -1625,7 +1667,7 @@ async function searchPortfolioTokens() {
 }
 const [holdings, setHoldings] = useState([]);
   React.useEffect(() => {
-    if (activePage !== "portfolio" || holdings.length === 0) {
+    if (!isPro || activePage !== "portfolio" || holdings.length === 0) {
       return;
     }
   
@@ -1634,7 +1676,7 @@ const [holdings, setHoldings] = useState([]);
     }, 60000);
   
     return () => clearInterval(interval);
-  }, [activePage, holdings]);
+  }, [activePage, holdings, isPro]);
   const [portfolioUpdated, setPortfolioUpdated] = useState(null);
   const [transactions, setTransactions] = useState([]);
   React.useEffect(() => {
@@ -1660,16 +1702,16 @@ const [holdings, setHoldings] = useState([]);
       }
     }
   
-    restorePortfolio();
+    if (isPro) restorePortfolio();
   
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, isPro]);
   const portfolioSaveQueue = React.useRef(Promise.resolve());
 
 React.useEffect(() => {
-  if (!portfolioReady || !userId) return;
+  if (!isPro || !portfolioReady || !userId) return;
 
   portfolioSaveQueue.current = portfolioSaveQueue.current
     .catch(() => {})
@@ -1689,6 +1731,7 @@ React.useEffect(() => {
     });
 }, [
   userId,
+  isPro,
   portfolioReady,
   virtualBalance,
   holdings,
@@ -1723,6 +1766,7 @@ React.useEffect(() => {
   }
   
   function refillBalance() {
+  if (!isPro) return;
     if (!portfolioReady || portfolioSyncError) {
       alert("Portfolio unavailable. Please refresh the page.");
       return;
@@ -1756,8 +1800,8 @@ React.useEffect(() => {
   async function scanTokens(event) {
     event.preventDefault();
 
-    if (!query.trim()) return;
-
+    if (!query.trim() || requestBusy.current) return;
+    requestBusy.current = true;
     setLoading(true);
     setError("");
     setTokens([]);
@@ -1765,6 +1809,7 @@ React.useEffect(() => {
     setCategory("all");
 
     try {
+      if (!(await consumeUsage("search"))) return;
       const response = await fetch(
         `${API}/latest/dex/search?q=${encodeURIComponent(query)}`
       );
@@ -1793,11 +1838,15 @@ React.useEffect(() => {
     } catch (err) {
       setError("Unable to retrieve market data. Try again.");
     } finally {
+      requestBusy.current = false;
       setLoading(false);
     }
   }
 
 async function discoverTokens(highActivity = false) {
+  if (highActivity && !isPro) { onUpgrade(); return; }
+  if (requestBusy.current) return;
+  requestBusy.current = true;
   setLoading(true);
   setError("");
   setTokens([]);
@@ -1805,6 +1854,7 @@ async function discoverTokens(highActivity = false) {
   setCategory("all");
 
   try {
+    if (!(await consumeUsage("discovery"))) return;
     async function getData(url) {
       try {
         const response = await fetch(url);
@@ -2079,6 +2129,7 @@ if (highActivity === true) {
     console.error(err);
     setError("Discovery failed. Please try again.");
   } finally {
+    requestBusy.current = false;
     setLoading(false);
   }
 }
@@ -2197,7 +2248,7 @@ if (highActivity === true) {
     }}
     onClick={() => setActivePage("portfolio")}
   >
-       VIRTUAL PORTFOLIO
+       {isPro ? "VIRTUAL PORTFOLIO" : "🔒 VIRTUAL PORTFOLIO"}
   </button>
 
   <button
@@ -2209,7 +2260,7 @@ if (highActivity === true) {
     }}
     onClick={() => setActivePage("assistant")}
   >
-    ✦ AI ASSISTANT
+    {isPro ? "✦ AI ASSISTANT" : "🔒 AI ASSISTANT"}
   </button>
 </div>
 <div style={{
@@ -2219,6 +2270,14 @@ if (highActivity === true) {
           Live market research, momentum and risk analysis.
         </p>
 <InstallApp />
+{!isPro && <div style={{background: theme.panel, border: `1px solid ${theme.border}`, padding: 16, borderRadius: 12, marginTop: 12}}>
+  <strong style={{color: theme.green}}>FREE PLAN</strong>
+  <p>Token searches: {usage ? `${usage.searches_remaining}/10 left` : "Checking…"}</p>
+  <p>AI discoveries: {usage ? `${usage.discoveries_remaining}/15 left` : "Checking…"}</p>
+  <small style={{color: theme.muted}}>Resets Monday, midnight UTC. Each submitted search or discovery counts, even if market data is unavailable.</small>
+  {usageError && <p role="alert" style={{color: "#ff7777"}}>{usageError}</p>}
+  <button onClick={onUpgrade} style={{...buttonStyle, width: "100%", marginTop: 12}}>UPGRADE TO PRO — $10</button>
+</div>}
         <div
           style={{
             background: theme.panel,
@@ -2292,7 +2351,7 @@ aria-label="Search token name or address"
 >
   {loading
     ? "RETRIEVING MARKET DATA..."
-    : "⚡ HIGH ACTIVITY DISCOVERY"}
+    : isPro ? "⚡ HIGH ACTIVITY DISCOVERY" : "🔒 HIGH ACTIVITY DISCOVERY — PRO"}
 </button>
 
           <p
@@ -2449,7 +2508,7 @@ aria-label="Search token name or address"
           }}
         >
           {visibleTokens.map((pair, index) => {
-            const assessment = analyze(pair);
+            const assessment = isPro ? analyze(pair) : [];
             const trend = momentum(pair);
 
             return (
@@ -2560,6 +2619,7 @@ aria-label="Search token name or address"
 </button>
 <button
   onClick={() => {
+    if (!isPro) { onUpgrade(); return; }
     setPortfolioQuery(pair.baseToken.address);
     setActivePage("portfolio");
     window.scrollTo(0, 0);
@@ -2570,10 +2630,10 @@ aria-label="Search token name or address"
     marginBottom: 12
   }}
 >
-  EXPLORE IN VIRTUAL PORTFOLIO
+  {isPro ? "EXPLORE IN VIRTUAL PORTFOLIO" : "🔒 EXPLORE IN VIRTUAL PORTFOLIO"}
 </button>
 <MarketOutlook pair={pair} />
-<RugPullDetector pair={pair} />
+{isPro ? <RugPullDetector pair={pair} /> : <LockedFeature name="Rug pull risk detector" />}
                 <div
                   style={{
                     background: "#080c12",
@@ -2730,6 +2790,7 @@ aria-label="Search token name or address"
                     RISK ANALYSIS
                   </b>
 
+                  {!isPro && <LockedFeature name="Advanced risk analysis" />}
                   {assessment.map((warning, i) => (
                     <p
                       key={i}
@@ -2749,9 +2810,10 @@ aria-label="Search token name or address"
 
         </div>               
         {activePage === "assistant" && (
-  <ResearchAssistant />
+  isPro ? <ResearchAssistant /> : <LockedFeature name="AI Assistant" />
 )}
-        {activePage === "portfolio" && (
+        {activePage === "portfolio" && !isPro && <LockedFeature name="Virtual Portfolio" />}
+        {activePage === "portfolio" && isPro && (
 
 <div style={{
     background: "#101822",
@@ -3106,11 +3168,13 @@ export default function App() {
   const [accessType, setAccessType] = useState(null);
 const [accessRefresh, setAccessRefresh] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showUpgrade, setShowUpgrade] = useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
     setAccessType(null);
     setShowAdmin(false);
+    setShowUpgrade(false);
   
     if (!session?.user?.id) return;
   
@@ -3188,14 +3252,19 @@ const sandboxPaidAccess =
   window.location.hostname === "ai-research-assistant.tradepilotai.pages.dev" &&
   accessType === "test_paid";
 
-if (
-  !["admin", "free", "paid"].includes(accessType) &&
-  !sandboxPaidAccess
-) {
+const isPro = ["admin", "free", "paid"].includes(accessType) || sandboxPaidAccess;
+if (!isPro && accessType !== "none") {
+  return <div style={{padding: 24, color: theme.text, background: theme.background}}>
+    Access could not be verified. <button style={buttonStyle} onClick={() => setAccessRefresh(prev => prev + 1)}>RETRY</button>
+    <button style={buttonStyle} onClick={() => supabase.auth.signOut()}>LOG OUT</button>
+  </div>;
+}
+if (!isPro && showUpgrade) {
   return (
-    <AccessGate
-      onRefresh={() => setAccessRefresh(prev => prev + 1)}
-    />
+    <>
+      <button style={{...buttonStyle, margin: 12}} onClick={() => setShowUpgrade(false)}>← BACK TO FREE PLAN</button>
+      <AccessGate onRefresh={() => setAccessRefresh(prev => prev + 1)} />
+    </>
   );
 }
   if (accessType === "admin" && showAdmin) {
@@ -3251,6 +3320,8 @@ if (
   key={session.user.id}
   userId={session.user.id}
   accessType={accessType}
+  isPro={isPro}
+  onUpgrade={() => setShowUpgrade(true)}
 />
     </>
   );
