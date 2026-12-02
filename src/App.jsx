@@ -7,7 +7,7 @@ import Admin from "./Admin";
 import AccessGate from "./AccessGate";
 import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
-
+import InstallApp from "./InstallApp";
 const API = "https://api.dexscreener.com";
 
 const theme = {
@@ -2218,7 +2218,7 @@ if (highActivity === true) {
         <p style={{ color: theme.muted }}>
           Live market research, momentum and risk analysis.
         </p>
-
+<InstallApp />
         <div
           style={{
             background: theme.panel,
