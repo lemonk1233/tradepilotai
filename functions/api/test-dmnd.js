@@ -66,7 +66,7 @@ export async function onRequestGet({ request, env }) {
       "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE";
 
     const url = new URL(
-      `https://api.dmnd.dev/api/v1/ohlcv/${pool}`
+      `https://api.dmnd.dev/api/v1/pools/${pool}`
     );
 
     const now = Date.now();
@@ -91,15 +91,10 @@ export async function onRequestGet({ request, env }) {
     const result = await response.json();
 
     return reply({
-      success: response.ok,
-      providerStatus: response.status,
-      candles: response.ok
-        ? result.data?.slice(-3)
-        : null,
-      candleCount: response.ok
-        ? result.data?.length
-        : 0
-    });
+  success: response.ok,
+  providerStatus: response.status,
+  pool: response.ok ? result.data : null
+});
 
   } catch {
     return reply({ error: "DMND test failed" }, 502);
