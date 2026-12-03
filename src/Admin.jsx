@@ -23,7 +23,7 @@ export default function Admin({ onBack }) {
         throw new Error("Please sign in again");
       }
 
-      const response = await fetch("/api/test-candles", {
+      const response = await fetch("/api/test-dmnd", {
         headers: {
           Authorization: `Bearer ${data.session.access_token}`
         },
@@ -133,7 +133,7 @@ export default function Admin({ onBack }) {
           >
             {testing
               ? "TESTING..."
-              : "TEST DEXPLOIT API"}
+              : "TEST DMND API"}
           </button>
 
           {testResult && (
