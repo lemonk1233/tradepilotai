@@ -103,7 +103,7 @@ async function isPreviewAdmin(request, env) {
 }
 
 async function dexploit(
-  pair, token, limit, env, origin
+  pair, token, limit, env, origin, period
 ) {
   const rate = await cached(
     new Request(
@@ -143,7 +143,8 @@ async function dexploit(
 
   u.search = new URLSearchParams({
     pair_address: pair,
-    timeframe: "5m",
+    timeframe: period === "minute" ? "5m" :
+           period === "hour" ? "1h" : "1d",
     limit: String(limit)
   });
 
@@ -168,7 +169,8 @@ async function dexploit(
       c.pair_address !== pair ||
       c.token_address !== token ||
       c.base_mint !== SOL ||
-      c.timeframe !== "5m"
+      c.timeframe !== (period === "minute" ? "5m" :
+                 period === "hour" ? "1h" : "1d")
     ) continue;
 
     const t = Date.parse(c.timestamp) / 1000;
@@ -184,7 +186,8 @@ async function dexploit(
 
     if (
       ![t, o, h, l, cl].every(Number.isFinite) ||
-      t % 300 !== 0 ||
+      t % (period === "minute" ? 300 :
+     period === "hour" ? 3600 : 86400) !== 0 ||
       t > Date.now() / 1000 ||
       l <= 0 ||
       h < Math.max(o, cl) ||
@@ -249,14 +252,14 @@ export async function onRequestGet({ request, env }) {
     `${u.origin}/api/chart-history?internal=${provider}-v47&pair=${pair}&token=${token}&period=${period}&limit=${limit}`
   );
 
-  if (period === "minute" && token !== SOL) {
+  if (token !== SOL) {
     try {
       if (await isPreviewAdmin(request, env)) {
         const data = await cached(
           key("dexploit"),
           120,
           () => dexploit(
-            pair, token, limit, env, u.origin
+            pair, token, limit, env, u.origin, period
           )
         );
 
