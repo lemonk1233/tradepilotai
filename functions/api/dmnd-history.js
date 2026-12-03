@@ -1,27 +1,6 @@
 
 const API = "https://api.dmnd.dev/api/v1";
 
-async function getDMND(path, params, env) {
-  const url = new URL(API + path);
-
-  url.search = new URLSearchParams({
-    ...params,
-    api_key: env.DMND_API_KEY
-  });
-
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(10000)
-  });
-
-  if (!response.ok) {
-    const error = new Error("DMND unavailable");
-    error.status = response.status;
-    throw error;
-  }
-
-  return response.json();
-}
-
 export async function getDMNDHistory(
   pair, token, period, limit, env
 ) {
@@ -37,75 +16,81 @@ export async function getDMNDHistory(
     period === "minute" ? 300 :
     period === "hour" ? 3600 : 86400;
 
-  const pools = await getDMND(
-  `/tokens/${token}/pools`, {}, env
-);
+  const end =
+    Math.floor(Date.now() / 1000 / seconds)
+    * seconds;
 
-const pool = {
-  data: pools.data?.find(
-    p =>
-      p.pool_address === pair &&
-      p.mint === token
-  )
-};
+  const start = end - limit * seconds;
 
-if (!pool.data?.quote_mint) {
-  throw new Error("Pool token or currency mismatch");
-}
-
-  const now = Date.now();
-
-  const result = await getDMND(
-    `/ohlcv/${pair}`,
-    {
-      resolution,
-      from: new Date(
-        now - limit * seconds * 1000
-      ).toISOString(),
-      to: new Date(now).toISOString()
-    },
-    env
+  const url = new URL(
+    `${API}/tokens/${token}/ohlcv`
   );
 
+  url.search = new URLSearchParams({
+    api_key: env.DMND_API_KEY,
+    resolution,
+    from: new Date(start * 1000).toISOString(),
+    to: new Date(end * 1000).toISOString()
+  });
+
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    const error = new Error("DMND unavailable");
+    error.status = response.status;
+    throw error;
+  }
+
+  const result = await response.json();
   const bars = new Map();
 
   for (const c of result.data || []) {
-    if (c.pool_address !== pair) continue;
+    if (
+      c.pool_address !== pair ||
+      c.usd_conversion_status !== "available"
+    ) continue;
 
     const time = Date.parse(c.bucket) / 1000;
 
     const [open, high, low, close] = [
-      c.open, c.high, c.low, c.close
+      c.open_usd,
+      c.high_usd,
+      c.low_usd,
+      c.close_usd
     ].map(v => v == null ? NaN : Number(v));
 
     if (
       ![time, open, high, low, close]
         .every(Number.isFinite) ||
       time % seconds !== 0 ||
-      time > now / 1000 ||
+      time < start ||
+      time >= end ||
       low <= 0 ||
       high < Math.max(open, close) ||
       low > Math.min(open, close)
     ) continue;
 
-    const volume = c.volume_quote == null
-      ? NaN : Number(c.volume_quote);
-
     bars.set(time, [
-      time, open, high, low, close,
-      Number.isFinite(volume) && volume >= 0
-        ? volume : null
+      time,
+      open,
+      high,
+      low,
+      close,
+      null
     ]);
   }
 
   if (bars.size < 2) {
-    throw new Error("Insufficient candle history");
+    throw new Error(
+      "Insufficient matching USD candle history"
+    );
   }
 
   return {
     source: "DMND",
-    currency: "QUOTE",
-    quoteMint: pool.data.quote_mint || null,
+    currency: "USD_ESTIMATED",
     data: {
       attributes: {
         ohlcv_list: [...bars.values()]
