@@ -37,16 +37,21 @@ export async function getDMNDHistory(
     period === "minute" ? 300 :
     period === "hour" ? 3600 : 86400;
 
-  const pool = await getDMND(
-    `/pools/${pair}`, {}, env
-  );
+  const pools = await getDMND(
+  `/tokens/${token}/pools`, {}, env
+);
 
-  if (
-    pool.data?.pool_address !== pair ||
-    pool.data?.mint !== token
-  ) {
-    throw new Error("Pool token mismatch");
-  }
+const pool = {
+  data: pools.data?.find(
+    p =>
+      p.pool_address === pair &&
+      p.mint === token
+  )
+};
+
+if (!pool.data?.quote_mint) {
+  throw new Error("Pool token or currency mismatch");
+}
 
   const now = Date.now();
 
