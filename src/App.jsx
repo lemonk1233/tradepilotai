@@ -428,7 +428,14 @@ function TokenChart({ pair, accessType, terminal = false }) {
   const [liveBars, setLiveBars] = useState([]);
   const [status, setStatus] = useState("Feed stopped");
   const [lastUpdate, setLastUpdate] = useState(null);
-  const enabled = expanded && fullScreen && period === "minute" && accessType === "admin" && window.location.hostname === "nexus-ai-indicator.tradepilotai.pages.dev";
+const enabled =
+  expanded &&
+  period === "minute" &&
+  accessType === "admin" &&
+  [
+    "nexus-ai-indicator.tradepilotai.pages.dev",
+    "nexus-terminal.tradepilotai.pages.dev"
+  ].includes(window.location.hostname);
   React.useEffect(() => { if (!enabled) { setRunning(false); setLiveBars([]); } }, [enabled]);
   React.useEffect(() => {
     if (!running || !enabled) return;
