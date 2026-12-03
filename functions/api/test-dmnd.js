@@ -66,23 +66,13 @@ export async function onRequestGet({ request, env }) {
       "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE";
 
     const url = new URL(
-      `https://api.dmnd.dev/api/v1/pools/${pool}`
-    );
+  "https://api.dmnd.dev/api/v1/tokens/EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v/pools"
+);
 
-    const now = Date.now();
-
-    url.searchParams.set("api_key", env.DMND_API_KEY);
-    url.searchParams.set("resolution", "5m");
-
-    url.searchParams.set(
-      "from",
-      new Date(now - 3600000).toISOString()
-    );
-
-    url.searchParams.set(
-      "to",
-      new Date(now).toISOString()
-    );
+url.searchParams.set(
+  "api_key",
+  env.DMND_API_KEY
+);
 
     const response = await fetch(url, {
       signal: AbortSignal.timeout(10000)
