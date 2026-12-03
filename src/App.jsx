@@ -922,6 +922,14 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
   }
 
   const setup = calculateSetup();
+  const [paperMode, setPaperMode] = useState(false);
+  const paperSetup = setup?.validSetup && setup.direction === "BULLISH" &&
+    historicalPoints.length >= 25 && !busy && !chartError &&
+    setup.stop > 0 && setup.stop < setup.entryLow &&
+    setup.entryLow < setup.entryHigh && setup.entryHigh < setup.target
+    ? { ...setup, midpoint: (setup.entryLow + setup.entryHigh) / 2 } : null;
+  const paperRR = paperSetup ? (paperSetup.target - paperSetup.midpoint) /
+    (paperSetup.midpoint - paperSetup.stop) : null;
   const [showAverages, setShowAverages] = useState(true);
   const [cursor, setCursor] = useState(null);
   const averageSeries = length => {
@@ -931,13 +939,15 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
   const ema9 = averageSeries(9), ema21 = averageSeries(21);
   const maxVolume = Math.max(0, ...points.map(c => c.volume ?? 0));
   const lastClose = points.at(-1)?.close;
-  const showProjection = indicator && !!setup && setup.validSetup && !busy && !chartError;
-  const showLevels = showProjection;
-  const historyEnd = showProjection ? 340 : 470;
+  const showPaper = indicator && paperMode && !!paperSetup;
+  const showProjection = indicator && !paperMode && !!setup && setup.validSetup && !busy && !chartError;
+  const showLevels = showProjection || showPaper;
+  const historyEnd = showLevels ? 340 : 470;
   const candleWidth = (historyEnd - 20) / Math.max(points.length, 1);
   const chartValues = points.flatMap(c => [c.high, c.low]);
   if (showAverages) chartValues.push(...ema9, ...ema21);
   if (showProjection) chartValues.push(setup.upper, setup.lower, setup.current);
+  if (showPaper) chartValues.push(paperSetup.entryLow, paperSetup.entryHigh, paperSetup.target, paperSetup.stop);
 
   const rawMin = points.length
     ? Math.min(...chartValues) : 0;
@@ -1108,6 +1118,18 @@ fontFamily: "Arial, sans-serif"
             {setup && setup.fresh && setup.continuous && <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>{setup.checks.map(([label,sign])=><span key={label} style={{fontSize:11,color:sign>0?green:sign<0?red:muted,background:"#080c12",padding:"5px 8px",borderRadius:4}}>{sign>0?"↑":sign<0?"↓":"—"} {label}</span>)}</div>}
             {setup && !setup.fresh && <p style={{color:"#fbbf24",fontSize:12}}>Refresh market data. Scenarios are hidden until completed candles are fresh.</p>}
           </div>}
+{indicator && <div style={{background:"#101822",border:"1px solid #243244",borderRadius:6,padding:12,margin:"8px 0"}}>
+  <button style={{...buttonStyle,padding:"7px 12px",fontSize:12}} aria-pressed={paperMode} onClick={()=>setPaperMode(v=>!v)}>PAPER TRADE LAB {paperMode?"ON":"OFF"}</button>
+  {paperMode && <>
+    <p style={{fontSize:11,color:muted}}>Simulated long-position example only · not a buy/sell signal or a prediction.</p>
+    {paperSetup ? <>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:8}}>
+        {[["SIMULATED BUY / ENTRY",`${formatPrice(paperSetup.entryLow)} – ${formatPrice(paperSetup.entryHigh)}`,green],["SIMULATED SELL / TAKE PROFIT",formatPrice(paperSetup.target),"#60a5fa"],["SIMULATED STOP LOSS",formatPrice(paperSetup.stop),red],["REWARD / RISK",`${paperRR.toFixed(2)} : 1`,muted]].map(([label,value,color])=><div key={label} style={{padding:10,background:"#080c12",border:`1px solid ${color}`,borderRadius:5}}><small style={{color,fontSize:10}}>{label}</small><div style={{color,fontWeight:700,fontSize:14,marginTop:5,overflowWrap:"anywhere"}}>{value}</div></div>)}
+      </div>
+      <p style={{fontSize:11,color:muted}}>Illustrative ATR rules; ratio uses entry midpoint, excludes fees and slippage. Recalculates from completed candle data, not an active order. Stops are not guaranteed. {historySource === "Dexploit" || liveBars.length > 0 ? "USD levels are estimates." : "USD levels use available historical data."} No real trades placed.</p>
+    </> : <p style={{fontSize:12,color:muted}}>Simulation unavailable: requires fresh, continuous completed candles, bullish historical momentum, valid positive levels and sufficient reported liquidity.</p>}
+  </>}
+</div>}
 {historicalPoints.length > 0 && <p style={{fontSize:11,color:muted}}>{historicalPoints.length} historical candles · {new Date(historicalPoints[0].time*1000).toLocaleString()} – {new Date(historicalPoints.at(-1).time*1000).toLocaleString()} (candle start times)</p>}
 {points.length > 0 && (
             <div className="nt-chart-area">
@@ -1145,6 +1167,17 @@ fontFamily: "Arial, sans-serif"
               {lastClose != null && <g><line x1="10" x2="490" y1={getY(lastClose)} y2={getY(lastClose)} stroke={green} strokeDasharray="3 3" strokeWidth=".8"/>{zoom===1 && !showLevels && <><rect x="493" y={getY(lastClose)-7} width="81" height="14" rx="2" fill="#174d3b"/><text x="533" y={getY(lastClose)+3} textAnchor="middle" fontSize="8" fill={green}>{formatPrice(lastClose)}</text></>}</g>}
               {zoom === 1 && Array.from({length:5},(_,i)=>{const v=min+(max-min)*i/4;return <text key={`price-${i}`} x={showLevels?665:498} y={getY(v)+3} fill={muted} fontSize="9">{formatPrice(v)}</text>;})}
               {zoom === 1 && points.filter((_,i)=>i===0 || i===Math.floor(points.length/3) || i===Math.floor(points.length*2/3) || i===points.length-1).map(c=>{const i=points.indexOf(c);return <text key={`time-${c.time}`} x={20+i*candleWidth} y="295" fill={muted} fontSize="8" textAnchor={i===0?"start":"middle"}>{new Date(c.time*1000).toLocaleString(undefined,period==="minute"?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",...(period==="hour"?{hour:"2-digit"}:{})})}</text>;})}
+              {showPaper && <g pointerEvents="none">
+                <rect x="350" y={getY(paperSetup.entryHigh)} width="140" height={getY(paperSetup.entryLow)-getY(paperSetup.entryHigh)} fill={green} opacity=".22"/>
+                {[[paperSetup.target,"PAPER TAKE PROFIT","#60a5fa",formatPrice(paperSetup.target)], [paperSetup.midpoint,"PAPER ENTRY ZONE",green,`${formatPrice(paperSetup.entryLow)} – ${formatPrice(paperSetup.entryHigh)}`], [paperSetup.stop,"PAPER STOP LOSS",red,formatPrice(paperSetup.stop)]].map(([v,label,color,value],i)=><g key={label}>
+                  <line x1="350" x2="490" y1={getY(v)} y2={getY(v)} stroke={color} strokeDasharray="4 3"/>
+                  <path d={`M490 ${getY(v)} L505 ${45+i*80} H515`} stroke={color} fill="none"/>
+                  <rect x="515" y={27+i*80} width="138" height="36" rx="3" fill="#101822" stroke={color}/>
+                  <text x="584" y={41+i*80} textAnchor="middle" fontSize="9" fill={color}>{label}</text>
+                  <text x="584" y={55+i*80} textAnchor="middle" fontSize={i===1?8:11} fill={color}>{value}</text>
+                </g>)}
+                <text x="420" y="255" textAnchor="middle" fontSize="9" fill={muted}>Simulation only</text>
+              </g>}
                              {showProjection && <g pointerEvents="none">
                  <rect x="350" y={getY(setup.upper)} width="140" height={getY(setup.current)-getY(setup.upper)} fill={green} opacity=".16"/>
                  <rect x="350" y={getY(setup.current)} width="140" height={getY(setup.lower)-getY(setup.current)} fill={red} opacity=".16"/>
