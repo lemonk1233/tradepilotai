@@ -3,12 +3,14 @@ import { createClient } from "@supabase/supabase-js";
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
 
-  if (
-    url.hostname !==
-    "nexus-ai-indicator.tradepilotai.pages.dev"
-  ) {
-    return new Response("Unavailable", { status: 403 });
-  }
+  const allowedHosts = [
+  "nexus-ai-indicator.tradepilotai.pages.dev",
+  "nexus-terminal.tradepilotai.pages.dev"
+];
+
+if (!allowedHosts.includes(url.hostname)) {
+  return new Response("Unavailable", { status: 403 });
+}
 
   if (
     request.headers.get("Upgrade")?.toLowerCase() !==
