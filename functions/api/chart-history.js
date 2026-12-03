@@ -1,6 +1,6 @@
 
 import { createClient } from "@supabase/supabase-js";
-
+import { getDMNDHistory } from "./dmnd-history.js";
 const SOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const address = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -255,6 +255,22 @@ export async function onRequestGet({ request, env }) {
   if (token !== SOL) {
     try {
       if (await isPreviewAdmin(request, env)) {
+        try {
+  const dmndData = await cached(
+    key("dmnd-v50"),
+    120,
+    () => getDMNDHistory(
+      pair, token, period, limit, env
+    )
+  );
+
+  return reply(dmndData);
+} catch (e) {
+  console.warn(
+    "DMND history unavailable",
+    e.status || e.message
+  );
+}
         const data = await cached(
           key("dexploit"),
           120,
