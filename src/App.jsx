@@ -414,6 +414,7 @@ let nexusStreamBusy = false;
 function TokenChart({ pair, accessType, terminal = false }) {
   const [expanded, setExpanded] = useState(false);
   const [historicalPoints, setPoints] = useState([]);
+  const [historySource, setHistorySource] = useState("GeckoTerminal");
   const [busy, setBusy] = useState(false);
   const [chartError, setChartError] = useState("");
   const [period, setPeriod] = useState("minute");
@@ -628,9 +629,18 @@ function TokenChart({ pair, accessType, terminal = false }) {
   const red = "#ff647c";
   const muted = "#94a3b8";
   const historyCooldown = React.useRef(0);
+  async function historyFetch(url, options = {}) {
+    if (accessType === "admin" && window.location.hostname === "nexus-terminal.tradepilotai.pages.dev") {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.access_token) {
+        return fetch(url, {...options, headers: {Authorization: `Bearer ${data.session.access_token}`}});
+      }
+    }
+    return fetch(url, options);
+  }
   async function fetchChartWithRetry(url) {
     if (Date.now() < historyCooldown.current) throw new Error("Historical provider cooling down; automatic retry scheduled");
-    const response = await fetch(url, {cache:"no-store"});
+    const response = await historyFetch(url, {cache:"no-store"});
     if (response.status === 429) {
       const retry = Number(response.headers.get("Retry-After"));
       historyCooldown.current = Date.now() + Math.max(60000, Number.isFinite(retry) ? retry*1000 : 0);
@@ -645,7 +655,7 @@ function TokenChart({ pair, accessType, terminal = false }) {
     setPeriod(timeframe);
     setBusy(true);
     setChartError("");
-    if (timeframe !== period) setPoints([]);
+    if (timeframe !== period) { setPoints([]); setHistorySource("GeckoTerminal"); }
 
     try {
       if (
@@ -676,6 +686,7 @@ function TokenChart({ pair, accessType, terminal = false }) {
   if (values.length >= 25) {
     setPoints(values);
     setUpdated(new Date(pair.candlesCachedAt));
+     setHistorySource(pair.cachedCandles.source || "GeckoTerminal");
     setBusy(false);
     return;
   }
@@ -713,6 +724,7 @@ function TokenChart({ pair, accessType, terminal = false }) {
       }
 
       setPoints(values);
+      setHistorySource(data.source || "GeckoTerminal");
       setUpdated(new Date());
     } catch (err) {
       setChartError("Chart error: " + err.message);
@@ -744,15 +756,15 @@ function TokenChart({ pair, accessType, terminal = false }) {
         setClock(now);
         setSample(prev=>prev?.key===chartKey && prev.time===time ? {...prev,high:Math.max(prev.high,value),low:Math.min(prev.low,value),close:value,receivedAt:now} : {key:chartKey,time,open:value,high:value,low:value,close:value,receivedAt:now});
         setPollStatus("Price sampled");
-        if (!historyBusy && now-lastHistory>=60000 && now>=historyCooldown.current) {
+        if (!historyBusy && now-lastHistory>=120000 && now>=historyCooldown.current) {
           lastHistory=now; historyBusy=true;
           void (async () => { try {
-            const r=await fetch(`/api/chart-history?pair=${encodeURIComponent(pair.pairAddress)}&period=${period}&aggregate=${period==="minute"?5:1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`,{cache:"no-store",signal:controller.signal});
+            const r=await historyFetch(`/api/chart-history?pair=${encodeURIComponent(pair.pairAddress)}&period=${period}&aggregate=${period==="minute"?5:1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`,{cache:"no-store",signal:controller.signal});
             if (r.status===429) { const retry=Number(r.headers.get("Retry-After")); historyCooldown.current=Date.now()+Math.max(60000,Number.isFinite(retry)?retry*1000:0); }
             if (!r.ok) throw new Error("Historical refresh unavailable");
             const d=await r.json();
             const bars=(d.data?.attributes?.ohlcv_list||[]).map(c=>({time:Number(c[0]),open:Number(c[1]),high:Number(c[2]),low:Number(c[3]),close:Number(c[4]),volume:c[5]!=null&&Number.isFinite(Number(c[5]))&&Number(c[5])>=0?Number(c[5]):null})).filter(c=>[c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)&&c.low>0&&c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close)).sort((a,b)=>a.time-b.time);
-            if (!stopped && bars.length>=2) {setPoints(bars);setUpdated(new Date());setChartError("");}
+            if (!stopped && bars.length>=2) {setPoints(bars);setHistorySource(d.source || "GeckoTerminal");setUpdated(new Date());setChartError("");}
           } catch {if(!stopped) setPollStatus("Price sampled · history refresh delayed");} finally {historyBusy=false;} })();
         }
       } catch {if(!stopped){setSample(null);setPollStatus("Price refresh unavailable · retrying");}}
@@ -1025,11 +1037,11 @@ fontFamily: "Arial, sans-serif"
              <button disabled={busy} style={{...buttonStyle,width:"100%"}} onClick={() => { if (running) setStatus("Feed stopped"); setRunning(!running); }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
              <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection.</p>
            </div>}
-           <p style={{color:muted,fontSize:12}}>GeckoTerminal historical USD{latestLive ? " + Dexploit estimated USD live candles" : " chart"}</p>
+           <p style={{color:muted,fontSize:12}}>{historySource === "Dexploit" ? "Dexploit history · estimated USD using current SOL/USD rate" : "GeckoTerminal historical USD"}{latestLive ? " + Dexploit estimated USD live candles" : " chart"}</p>
            {terminal && <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",fontSize:11,margin:"6px 0"}}>
              <button style={{...buttonStyle,padding:"5px 9px",fontSize:11}} aria-pressed={autoUpdate} onClick={()=>{setAutoUpdate(v=>!v);setSample(null);}}>AUTO-UPDATE {autoUpdate?"ON":"OFF"}</button>
              <span style={{color:activeSample?green:muted}}>{!autoUpdate?"Paused":running?"Stream active":activeSample?`● ${pollStatus} · ${new Date(activeSample.receivedAt).toLocaleTimeString()}`:pollStatus}</span>
-             <span style={{color:muted}}>DexScreener snapshots ~5s; current candle estimated. History retries ~60s. Completed candles from GeckoTerminal.</span>
+             <span style={{color:muted}}>DexScreener snapshots ~5s; current candle estimated. History refresh ~120s. Completed candles from {historySource}.</span>
            </div>}
            {busy && <p>Loading market data...</p>}
 
@@ -1076,7 +1088,7 @@ fontFamily: "Arial, sans-serif"
               {Array.from({length:7},(_,i)=><line key={`grid-v-${i}`} x1={20+i*75} x2={20+i*75} y1="15" y2="230" stroke="#243244" strokeOpacity="0.65" strokeWidth="0.6"/>)}
               {showAverages && [[ema9,"#78a5f5"],[ema21,"#f4c94c"]].map(([series,color],j)=><polyline key={j} points={series.map((v,i)=>`${20+i*candleWidth},${getY(v)}`).join(" ")} fill="none" stroke={color} strokeWidth="1.6"/>)}
               {maxVolume > 0 && points.map((c,i)=>c.volume != null && <rect key={`vol-${c.time}`} x={20+i*candleWidth-candleWidth*.35} y={281-c.volume/maxVolume*35} width={candleWidth*.7} height={c.volume/maxVolume*35} fill={c.close>=c.open?green:red} opacity=".42"/>)}
-              <text x="12" y="242" fill={muted} fontSize="7">{maxVolume>0?"VOLUME (USD)":"VOLUME UNAVAILABLE"}</text>
+              <text x="12" y="242" fill={muted} fontSize="7">{maxVolume>0?(historySource === "Dexploit" ? "VOLUME (EST. USD)" : "VOLUME (USD)"):"VOLUME UNAVAILABLE"}</text>
               {lastClose != null && <g><line x1="10" x2="490" y1={getY(lastClose)} y2={getY(lastClose)} stroke={green} strokeDasharray="3 3" strokeWidth=".8"/>{zoom===1 && !showLevels && <><rect x="493" y={getY(lastClose)-7} width="81" height="14" rx="2" fill="#174d3b"/><text x="533" y={getY(lastClose)+3} textAnchor="middle" fontSize="8" fill={green}>{formatPrice(lastClose)}</text></>}</g>}
               {zoom === 1 && Array.from({length:5},(_,i)=>{const v=min+(max-min)*i/4;return <text key={`price-${i}`} x={showLevels?665:498} y={getY(v)+3} fill={muted} fontSize="9">{formatPrice(v)}</text>;})}
               {zoom === 1 && points.filter((_,i)=>i===0 || i===Math.floor(points.length/3) || i===Math.floor(points.length*2/3) || i===points.length-1).map(c=>{const i=points.indexOf(c);return <text key={`time-${c.time}`} x={20+i*candleWidth} y="295" fill={muted} fontSize="8" textAnchor={i===0?"start":"middle"}>{new Date(c.time*1000).toLocaleString(undefined,period==="minute"?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",...(period==="hour"?{hour:"2-digit"}:{})})}</text>;})}
@@ -1243,7 +1255,7 @@ fontFamily: "Arial, sans-serif"
             fontSize: 10,
             lineHeight: 1.5
           }}>
-            Source: GeckoTerminal. {latestLive && "Dexploit live prices use an approximate fixed SOL/USD rate for this session."}
+            Source: {historySource}. {historySource === "Dexploit" && "Historical USD values use a single recent SOL/USD conversion rate; momentum reflects SOL-denominated history. "}{latestLive && "Dexploit live prices use an approximate fixed SOL/USD rate for this session."}
             {updated && ` Retrieved: ${updated.toLocaleTimeString()}.`}
             {indicator && " Experimental rule-based indicator for research and simulated trading only. Not a trained AI forecast. Accuracy has not been validated."}
           </p>
