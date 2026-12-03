@@ -417,7 +417,9 @@ function TokenChart({ pair, accessType, terminal = false }) {
   const [busy, setBusy] = useState(false);
   const [chartError, setChartError] = useState("");
   const [period, setPeriod] = useState("minute");
-  const [indicator, setIndicator] = useState(false);
+  const [indicator, setIndicator] = useState(terminal);
+  const [clock, setClock] = useState(Date.now());
+  React.useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 15000); return () => clearInterval(timer); }, []);
   const [fullScreen, setFullScreen] = useState(false);
   const [updated, setUpdated] = useState(null);
 
@@ -731,7 +733,7 @@ async function fetchChartWithRetry(url) {
       : period === "hour" ? 3600 : 86400;
 
     const closed = points.filter(
-      c => c.closed !== false && c.time + seconds <= Date.now() / 1000
+      c => c.closed !== false && c.time + seconds <= clock / 1000
     );
 
     if (closed.length < 25) return null;
@@ -769,19 +771,22 @@ async function fetchChartWithRetry(url) {
 
     const latest = closed[closed.length - 1];
 
-    const candleAge = Date.now() / 1000 - (latest.time + seconds);
+    const candleAge = clock / 1000 - (latest.time + seconds);
 
 const continuous = closed.slice(-25).every((c, i, arr) =>
   i === 0 || c.time - arr[i-1].time === seconds
 );
 const fresh = candleAge >= 0 && candleAge < seconds * 2;
 
-    const validSetup =
-      bullish &&
-      fresh &&
-      continuous &&
-      stop > 0 &&
-      Number(pair.liquidity?.usd || 0) >= 10000;
+    const upper = current + atr * 1.5;
+    const lower = current - atr * 1.5;
+    const checks = [
+      ["EMA 9 vs EMA 21", Math.sign(fast - slow)],
+      ["Close vs EMA 9", Math.sign(current - fast)],
+      ["Close vs EMA 21", Math.sign(current - slow)],
+      ["Five-candle momentum", Math.sign(current - closes[closes.length - 6])]
+    ];
+    const validSetup = fresh && continuous && direction !== "NEUTRAL" && lower > 0 && Number(pair.liquidity?.usd || 0) >= 10000;
 
     return {
       direction,
@@ -793,7 +798,7 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
       entryHigh,
       target,
       stop,
-      validSetup,
+      validSetup, upper, lower, checks,
       continuous,
       fresh,
       time: latest.time + seconds,
@@ -816,30 +821,13 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
   const ema9 = averageSeries(9), ema21 = averageSeries(21);
   const maxVolume = Math.max(0, ...points.map(c => c.volume ?? 0));
   const lastClose = points.at(-1)?.close;
-  const showProjection = indicator && !!setup && setup.fresh && setup.continuous && setup.direction !== "NEUTRAL";
-const showLevels = showProjection && setup.validSetup;
-
+  const showProjection = indicator && !!setup && setup.validSetup && !busy && !chartError;
+  const showLevels = showProjection;
   const historyEnd = showProjection ? 340 : 470;
-  const candleWidth = (historyEnd - 20) /
-    Math.max(points.length, 1);
-
-  const chartValues = points.flatMap(
-    c => [c.high, c.low]
-  );
-
+  const candleWidth = (historyEnd - 20) / Math.max(points.length, 1);
+  const chartValues = points.flatMap(c => [c.high, c.low]);
   if (showAverages) chartValues.push(...ema9, ...ema21);
-  if (showProjection) {
-    chartValues.push(setup.scenario);
-  }
-
-  if (showLevels) {
-    chartValues.push(
-      setup.target,
-      setup.stop,
-      setup.entryLow,
-      setup.entryHigh
-    );
-  }
+  if (showProjection) chartValues.push(setup.upper, setup.lower, setup.current);
 
   const rawMin = points.length
     ? Math.min(...chartValues) : 0;
@@ -955,7 +943,7 @@ fontFamily: "Arial, sans-serif"
                 ? "0 0 15px #42e6a422" : "none"
             }}
           >
-            ✦ NEXUS AI INDICATOR {indicator ? "ON" : "OFF"}
+            ✦ NEXUS INDICATOR {indicator ? "ON" : "OFF"}
           </button>
 
           <div className="nt-timeframes" style={{
@@ -997,7 +985,14 @@ fontFamily: "Arial, sans-serif"
             <p style={{ color: red }}>{chartError}</p>
           )}
 
-          {points.length > 1 && (
+                    {indicator && <div style={{background:"#101822",border:`1px solid ${setup?.fresh && setup?.continuous ? outlookColor : "#243244"}`,borderRadius:6,padding:12,margin:"8px 0"}}>
+            <small style={{color:muted,letterSpacing:1}}>NEXUS • HISTORICAL MOMENTUM</small>
+            <h2 style={{margin:"5px 0",color:setup?.fresh && setup?.continuous ? outlookColor : muted}}>{busy ? "CHECKING DATA" : !setup ? "INSUFFICIENT DATA" : !setup.fresh ? "STALE DATA" : !setup.continuous ? "GAPS IN DATA" : setup.direction === "BULLISH" ? "↗ BULLISH BIAS" : setup.direction === "BEARISH" ? "↘ BEARISH BIAS" : "→ NEUTRAL"}</h2>
+            <small style={{color:muted}}>Observed price direction, not a prediction. Rule-based; accuracy not validated.</small>
+            {setup && setup.fresh && setup.continuous && <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>{setup.checks.map(([label,sign])=><span key={label} style={{fontSize:11,color:sign>0?green:sign<0?red:muted,background:"#080c12",padding:"5px 8px",borderRadius:4}}>{sign>0?"↑":sign<0?"↓":"—"} {label}</span>)}</div>}
+            {setup && !setup.fresh && <p style={{color:"#fbbf24",fontSize:12}}>Refresh market data. Scenarios are hidden until completed candles are fresh.</p>}
+          </div>}
+{points.length > 1 && (
             <div className="nt-chart-area">
               <div className="nt-chart-tools"><button aria-pressed={showAverages} onClick={()=>setShowAverages(v=>!v)} style={{color:showAverages?green:muted}}>EMA 9 / 21 {showAverages?"ON":"OFF"}</button><button onClick={() => setZoom(z => Math.min(3,z+0.25))}>＋</button><button onClick={() => {setZoom(z => Math.max(1,z-0.25));setPan(0);}}>−</button><button onClick={() => {setZoom(1);setPan(0);}}>Reset view</button>{zoom > 1 && <input aria-label="Pan chart" type="range" min="0" max="100" value={pan} onChange={e=>setPan(Number(e.target.value))}/>}</div>
             <svg
@@ -1033,144 +1028,17 @@ fontFamily: "Arial, sans-serif"
               {lastClose != null && <g><line x1="10" x2="490" y1={getY(lastClose)} y2={getY(lastClose)} stroke={green} strokeDasharray="3 3" strokeWidth=".8"/>{zoom===1 && !showLevels && <><rect x="493" y={getY(lastClose)-7} width="81" height="14" rx="2" fill="#174d3b"/><text x="533" y={getY(lastClose)+3} textAnchor="middle" fontSize="8" fill={green}>{formatPrice(lastClose)}</text></>}</g>}
               {zoom === 1 && Array.from({length:5},(_,i)=>{const v=min+(max-min)*i/4;return <text key={`price-${i}`} x={showLevels?665:498} y={getY(v)+3} fill={muted} fontSize="9">{formatPrice(v)}</text>;})}
               {zoom === 1 && points.filter((_,i)=>i===0 || i===Math.floor(points.length/3) || i===Math.floor(points.length*2/3) || i===points.length-1).map(c=>{const i=points.indexOf(c);return <text key={`time-${c.time}`} x={20+i*candleWidth} y="295" fill={muted} fontSize="8" textAnchor={i===0?"start":"middle"}>{new Date(c.time*1000).toLocaleString(undefined,period==="minute"?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",...(period==="hour"?{hour:"2-digit"}:{})})}</text>;})}
-              {showProjection && (
-                <rect
-                  x="350"
-                  y="15"
-                  width="140"
-                  height="220"
-                  fill="#42e6a4"
-                  opacity="0.025"
-                />
-              )}
-
-              {showLevels && (
-                <g>
-                  <circle
-  cx="365"
-  cy={getY(setup.entryHigh)}
-  r="5"
-  fill="#42e6a4"
-  stroke="white"
-  strokeWidth="1.5"
-/>
-
-<circle
-  cx="480"
-  cy={getY(setup.target)}
-  r="5"
-  fill="#ff647c"
-  stroke="white"
-  strokeWidth="1.5"
-/>
-
-<text
-  x="550"
-  y="248"
-  fill="#42e6a4"
-  fontSize="15"
-  fontWeight="bold"
-  textAnchor="middle"
->
-  +{((setup.target / setup.entryHigh - 1) * 100).toFixed(2)}%
-</text>
-
-<text
-  x="620"
-  y="248"
-  fill="#ff647c"
-  fontSize="12"
-  fontWeight="bold"
-  textAnchor="middle"
->
-  {((setup.stop / setup.entryHigh - 1) * 100).toFixed(2)}%
-</text>
-                  <rect
-  x="350"
-  y={getY(setup.target)}
-  width="140"
-  height={getY(setup.entryHigh) - getY(setup.target)}
-  fill="#42e6a4"
-  opacity="0.16"
-/>
-
-<rect
-  x="350"
-  y={getY(setup.entryHigh)}
-  width="140"
-  height={getY(setup.stop) - getY(setup.entryHigh)}
-  fill="#ff647c"
-  opacity="0.16"
-/>
-                  <rect
-                    x="350"
-                    y={getY(setup.entryHigh)}
-                    width="140"
-                    height={Math.max(
-                      getY(setup.entryLow) -
-                      getY(setup.entryHigh), 1
-                    )}
-                    fill={green}
-                    opacity="0.2"
-                  />
-
-                  {[
-                    [setup.target, "SIMULATED SELL", red, 45],
-[setup.entryHigh, "SIMULATED BUY", green, 125],
-[setup.stop, "STOP LOSS", "#fbbf24", 205]
-].map(([value, label, color, labelY]) => (
-  <g key={label}>
-    <line
-      x1="350"
-      x2="490"
-      y1={getY(value)}
-      y2={getY(value)}
-      stroke={color}
-      strokeDasharray="4 3"
-    />
-
-    <path
-      d={`M 490 ${getY(value)} L 505 ${labelY} H 515`}
-      stroke={color}
-      strokeWidth="1.2"
-      fill="none"
-    />
-
-    <rect
-      x="515"
-      y={labelY - 20}
-      width="140"
-      height="40"
-      rx="6"
-      fill="#101822"
-      stroke={color}
-    />
-
-    <text
-      x="585"
-      y={labelY - 4}
-      fill={color}
-      fontSize="11"
-      fontWeight="bold"
-      textAnchor="middle"
-    >
-      {label}
-    </text>
-
-    <text
-      x="585"
-      y={labelY + 12}
-      fill={color}
-      fontSize="12"
-      fontWeight="bold"
-      textAnchor="middle"
-    >
-      {formatPrice(value)}
-    </text>
-  </g>
-))}
-                </g>
-              )}
+                             {showProjection && <g pointerEvents="none">
+                 <rect x="350" y={getY(setup.upper)} width="140" height={getY(setup.current)-getY(setup.upper)} fill={green} opacity=".16"/>
+                 <rect x="350" y={getY(setup.current)} width="140" height={getY(setup.lower)-getY(setup.current)} fill={red} opacity=".16"/>
+                 {[[setup.upper,"UPPER SCENARIO",green],[setup.current,"REFERENCE",muted],[setup.lower,"LOWER SCENARIO",red]].map(([v,label,color],i)=><g key={label}>
+                   <line x1="350" x2="490" y1={getY(v)} y2={getY(v)} stroke={color} strokeDasharray="4 3"/>
+                   <path d={`M490 ${getY(v)} L505 ${45+i*80} H515`} stroke={color} fill="none"/>
+                   <rect x="515" y={27+i*80} width="138" height="36" rx="3" fill="#101822" stroke={color}/>
+                   <text x="584" y={41+i*80} textAnchor="middle" fontSize="10" fill={color}>{label}</text>
+                   <text x="584" y={55+i*80} textAnchor="middle" fontSize="11" fill={color}>{formatPrice(v)}</text>
+                 </g>)}
+               </g>}
 {fullScreen && Array.from({ length: 5 }, (_, i) => {
   const axisPrice = max - ((max - min) * i) / 4;
   const y = getY(axisPrice);
@@ -1250,12 +1118,12 @@ fontFamily: "Arial, sans-serif"
                     fontSize="9"
                     textAnchor="middle"
                   >
-                    SCENARIO
+                    ILLUSTRATIVE
                   </text>
 
                   <path
                     d={`M 350 ${getY(setup.current)}
-                        L 490 ${getY(setup.scenario)}`}
+                        L 490 ${getY(setup.direction === "BULLISH" ? setup.upper : setup.lower)}`}
                     fill="none"
                     stroke={outlookColor}
                     strokeWidth="2"
@@ -1264,7 +1132,7 @@ fontFamily: "Arial, sans-serif"
 
                   <circle
                     cx="490"
-                    cy={getY(setup.scenario)}
+                    cy={getY(setup.direction === "BULLISH" ? setup.upper : setup.lower)}
                     r="3"
                     fill={outlookColor}
                   />
@@ -1276,7 +1144,7 @@ fontFamily: "Arial, sans-serif"
                     fontSize="9"
                     textAnchor="middle"
                   >
-                    Hypothetical path
+                    ATR illustration · not forecast
                   </text>
                 </g>
               )}
@@ -1298,177 +1166,12 @@ fontFamily: "Arial, sans-serif"
             </div>
           )}
 
-          {indicator && setup && (
-            <div className="nt-nexus-summary" style={{
-              border: "1px solid #243244",
-              borderRadius: 10,
-              padding: 12,
-              marginBottom: 12
-            }}>
-              <div style={{
-                color: green,
-                fontSize: 10,
-                letterSpacing: 2
-              }}>
-                NEXUS INTELLIGENCE • BETA
-              </div>
-
-              <h2 style={{
-                color: outlookColor,
-                margin: "8px 0"
-              }}>
-                {setup.direction === "BULLISH" ? "↗ " :
-                 setup.direction === "BEARISH" ? "↘ " : "→ "}
-                {setup.direction}
-              </h2>
-
-              <small style={{ color: muted }}>
-                Historical EMA momentum analysis
-              </small>
-            </div>
-          )}
-{indicator && setup && !showLevels && (
-  <div style={{
-    background: "#101822",
-    border: "1px solid #fbbf24",
-    borderRadius: 10,
-    padding: 14,
-    marginBottom: 12,
-    color: "#fbbf24"
-  }}>
-    <strong>NO QUALIFYING TRADE SETUP</strong>
-
-    <p style={{ fontSize: 13, marginBottom: 0 }}>
-      {!setup.fresh
-        ? "Market data is stale. Refresh market data."
-        : !setup.continuous
-        ? "Historical candles contain gaps. No scenario shown."
-        : setup.direction === "BEARISH"
-        ? "Downward momentum detected. No bullish setup."
-        : setup.direction === "NEUTRAL"
-        ? "No clear market direction detected."
-        : "Market conditions do not meet the indicator requirements."}
-    </p>
-  </div>
-)}
-          {indicator && !busy && !setup && !chartError && (
-            <p style={{ color: muted, fontSize: 12 }}>
-              Insufficient completed candles for analysis.
-            </p>
-          )}
-
-          {indicator && setup && !setup.fresh && (
-            <p style={{ color: "#fbbf24", fontSize: 12 }}>
-              Market data is stale. Refresh before analysis.
-            </p>
-          )}
-
-          {showLevels && (
-            <div style={{
-              display: "grid",
-              gap: 8,
-              marginTop: 10
-            }}>
-              {[
-                [
-                  "HYPOTHETICAL BUY ZONE",
-                  `${formatPrice(setup.entryLow)} – ${formatPrice(setup.entryHigh)}`,
-                  green
-                ],
-                [
-                  "HYPOTHETICAL SELL TARGET",
-                  formatPrice(setup.target),
-                  red
-                ],
-                [
-                  "STOP-LOSS REFERENCE",
-                  formatPrice(setup.stop),
-                  "#fbbf24"
-                ]
-              ].map(([label, value, color]) => (
-                <div key={label} style={{
-                  background: "#101822",
-                  border: `1px solid ${color}44`,
-                  borderRadius: 8,
-                  padding: 10
-                }}>
-                  <div style={{
-                    color,
-                    fontSize: 10,
-                    letterSpacing: 1
-                  }}>
-                    {label}
-                  </div>
-                  <strong style={{
-                    color,
-                    fontSize: 15,
-                    overflowWrap: "anywhere"
-                  }}>
-                    {value}
-                  </strong>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {indicator && setup && !setup.validSetup && (
-            <p style={{
-              color: "#fbbf24",
-              fontSize: 12
-            }}>
-              Illustrative levels only — no qualifying bullish setup.
-            </p>
-          )}
-
-          {indicator && setup && (
-            <div style={{
-              background: "#101822",
-              borderRadius: 8,
-              padding: 12,
-              marginTop: 12
-            }}>
-              <strong style={{
-                color: green,
-                fontSize: 11
-              }}>
-                ✦ NEXUS ANALYSIS
-              </strong>
-
-              <p style={{
-                color: muted,
-                fontSize: 12,
-                lineHeight: 1.6
-              }}>
-                {setup.direction === "BULLISH"
-                  ? "The 9-period EMA is above the 21-period EMA, and the latest completed close is above the faster EMA."
-                  : setup.direction === "BEARISH"
-                    ? "The faster EMA is below the slower EMA, with price showing negative historical momentum."
-                    : "The moving averages do not confirm a clear directional trend."}
-                {" "}Scenario levels use recent average true range.
-                They are illustrative, not validated forecasts.
-              </p>
-
-              <p style={{
-                color: muted,
-                fontSize: 11
-              }}>
-                Scenario horizon: {
-                  period === "minute" ? "30 minutes" :
-                  period === "hour" ? "6 hours" : "6 days"
-                }
-              </p>
-
-              <p style={{
-                color: muted,
-                fontSize: 10
-              }}>
-                Based on completed candles through {
-                  new Date(setup.time * 1000).toLocaleString()
-                }.
-              </p>
-            </div>
-          )}
-
+          {showProjection && <div style={{background:"#101822",border:"1px solid #243244",borderRadius:6,padding:12,marginTop:8}}>
+            <strong style={{fontSize:12,color:muted}}>HYPOTHETICAL VOLATILITY RANGE · ±1.5 ATR</strong>
+            <div className="nt-quick-stats">{[["Upper",setup.upper,green],["Reference",setup.current,muted],["Lower",setup.lower,red]].map(([label,value,color])=><div key={label}><small>{label}</small><strong style={{color}}>{formatPrice(value)}</strong><small>{((value/setup.current-1)*100).toFixed(2)}%</small></div>)}</div>
+            <small style={{color:muted}}>Based on completed candles through {new Date(setup.time*1000).toLocaleString()}. Range and dashed direction line are illustrative, not expected returns, trade instructions, or probabilities.</small>
+          </div>}
+          {indicator && setup && setup.fresh && setup.continuous && !showProjection && <p style={{color:muted,fontSize:12}}>No scenario shown: neutral momentum, insufficient liquidity, or invalid range.</p>}
           <button
             disabled={busy}
             onClick={() => loadChart(period)}
