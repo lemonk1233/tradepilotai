@@ -599,12 +599,31 @@ function TokenChart({ pair, accessType, terminal = false }) {
 
   }, [running, enabled, pair.pairAddress, pair.baseToken.address]);
 
-  const points = React.useMemo(() => {
+  const [autoUpdate, setAutoUpdate] = useState(true);
+  const [sample, setSample] = useState(null);
+  const [pollStatus, setPollStatus] = useState("Waiting for price");
+  const chartKey = `${pair.pairAddress}:${period}`;
+  const bucketSeconds = period === "minute" ? 300 : period === "hour" ? 3600 : 86400;
+  const confirmedPoints = React.useMemo(() => {
     const merged = new Map(historicalPoints.map(c => [c.time,c]));
     if (enabled) for (const bar of liveBars) merged.set(bar.time,bar);
     return [...merged.values()].sort((a,b)=>a.time-b.time).slice(-48);
   }, [historicalPoints,liveBars,enabled]);
   const latestLive = enabled ? liveBars[liveBars.length-1] : null;
+  const activeSample = autoUpdate && !running && sample?.key === chartKey &&
+    clock - sample.receivedAt < 20000 &&
+    sample.time === Math.floor(clock / 1000 / bucketSeconds) * bucketSeconds ? sample : null;
+  const points = React.useMemo(() => {
+    if (!activeSample || !confirmedPoints.length) return confirmedPoints;
+    const last = confirmedPoints.at(-1);
+    if (last.time > activeSample.time) return confirmedPoints;
+    const base = last.time === activeSample.time ? last : null;
+    const open = base?.open ?? activeSample.open;
+    const bar = {time:activeSample.time, open, high:Math.max(base?.high ?? open,activeSample.high),
+      low:Math.min(base?.low ?? open,activeSample.low), close:activeSample.close,
+      volume:null, closed:false, sampled:true};
+    return [...confirmedPoints.filter(c=>c.time < bar.time),bar].slice(-48);
+  }, [confirmedPoints,activeSample]);
   const green = "#42e6a4";
   const red = "#ff647c";
   const muted = "#94a3b8";
@@ -715,6 +734,44 @@ async function fetchChartWithRetry(url) {
   }
 
   React.useEffect(() => { if (terminal) loadChart("minute"); }, []);
+  React.useEffect(() => {
+    if (!terminal || !expanded || busy || chartError || !autoUpdate || running) return;
+    let stopped = false, timer, lastHistory = 0;
+    const controller = new AbortController();
+    setSample(null);
+    setPollStatus("Waiting for price");
+    async function tick() {
+      if (stopped) return;
+      let delay = 5000;
+      try {
+        if (document.hidden) return;
+        const response = await fetch(`${API}/latest/dex/pairs/solana/${encodeURIComponent(pair.pairAddress)}`, {cache:"no-store",signal:controller.signal});
+        if (!response.ok) { if(response.status===429) delay=30000; throw new Error("Price refresh unavailable"); }
+        const data = await response.json();
+        const match = data.pairs?.find(p=>p.chainId==="solana" && p.pairAddress===pair.pairAddress && p.baseToken?.address===pair.baseToken.address);
+        const value = Number(match?.priceUsd);
+        if (!Number.isFinite(value) || value<=0) throw new Error("Price unavailable");
+        if (stopped) return;
+        const now=Date.now(), time=Math.floor(now/1000/bucketSeconds)*bucketSeconds;
+        setClock(now);
+        setSample(prev=>prev?.key===chartKey && prev.time===time ? {...prev,high:Math.max(prev.high,value),low:Math.min(prev.low,value),close:value,receivedAt:now} : {key:chartKey,time,open:value,high:value,low:value,close:value,receivedAt:now});
+        setPollStatus("Price sampled");
+        if (now-lastHistory>=30000) {
+          lastHistory=now;
+          try {
+            const r=await fetch(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pair.pairAddress)}/ohlcv/${period}?aggregate=${period==="minute"?5:1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`,{cache:"no-store",signal:controller.signal});
+            if (!r.ok) throw new Error("Historical refresh unavailable");
+            const d=await r.json();
+            const bars=(d.data?.attributes?.ohlcv_list||[]).map(c=>({time:Number(c[0]),open:Number(c[1]),high:Number(c[2]),low:Number(c[3]),close:Number(c[4]),volume:c[5]!=null&&Number.isFinite(Number(c[5]))&&Number(c[5])>=0?Number(c[5]):null})).filter(c=>[c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)&&c.low>0&&c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close)).sort((a,b)=>a.time-b.time);
+            if (!stopped && bars.length>=2) {setPoints(bars);setUpdated(new Date());}
+          } catch {if(!stopped) setPollStatus("Price sampled · history refresh delayed");}
+        }
+      } catch {if(!stopped){setSample(null);setPollStatus("Price refresh unavailable · retrying");}}
+      finally {if(!stopped) timer=setTimeout(tick,delay);}
+    }
+    tick();
+    return ()=>{stopped=true;clearTimeout(timer);controller.abort();};
+  }, [terminal,expanded,busy,chartError,autoUpdate,running,chartKey,bucketSeconds,pair.pairAddress,pair.baseToken.address,period]);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0);
   const [hover, setHover] = useState(null);
@@ -732,7 +789,7 @@ async function fetchChartWithRetry(url) {
       ? 300
       : period === "hour" ? 3600 : 86400;
 
-    const closed = points.filter(
+    const closed = confirmedPoints.filter(
       c => c.closed !== false && c.time + seconds <= clock / 1000
     );
 
@@ -921,11 +978,11 @@ fontFamily: "Arial, sans-serif"
       fontSize: 26,
       fontWeight: "bold"
     }}>
-      {formatPrice(latestLive?.close ?? pair.priceUsd)}
+      {formatPrice(latestLive?.close ?? activeSample?.close ?? pair.priceUsd)}
     </div>
 
     <div style={{ color: "#94a3b8", fontSize: 12 }}>
-      {latestLive ? "Last streamed price • estimated USD" : "Last scanner price"}
+      {latestLive ? "Last streamed price • estimated USD" : activeSample ? "Latest sampled USD price" : "Last scanner price"}
     </div>
   </div>
 )}
@@ -979,7 +1036,12 @@ fontFamily: "Arial, sans-serif"
              <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection.</p>
            </div>}
            <p style={{color:muted,fontSize:12}}>GeckoTerminal historical USD{latestLive ? " + Dexploit estimated USD live candles" : " chart"}</p>
-          {busy && <p>Loading market data...</p>}
+           {terminal && <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",fontSize:11,margin:"6px 0"}}>
+             <button style={{...buttonStyle,padding:"5px 9px",fontSize:11}} aria-pressed={autoUpdate} onClick={()=>{setAutoUpdate(v=>!v);setSample(null);}}>AUTO-UPDATE {autoUpdate?"ON":"OFF"}</button>
+             <span style={{color:activeSample?green:muted}}>{!autoUpdate?"Paused":running?"Stream active":activeSample?`● ${pollStatus} · ${new Date(activeSample.receivedAt).toLocaleTimeString()}`:pollStatus}</span>
+             <span style={{color:muted}}>DexScreener snapshots ~5s; current candle estimated. Completed candles from GeckoTerminal.</span>
+           </div>}
+           {busy && <p>Loading market data...</p>}
 
           {chartError && (
             <p style={{ color: red }}>{chartError}</p>
@@ -1094,6 +1156,7 @@ fontFamily: "Arial, sans-serif"
                         ), 1
                       )}
                       fill={color}
+                      opacity={c.sampled ? 0.75 : 1}
                       rx="0.5"
                     />
                   </g>
@@ -1155,12 +1218,12 @@ fontFamily: "Arial, sans-serif"
                 fill={muted}
                 fontSize="10"
               >
-                {latestLive ? "Historical + streamed candles" : "Historical candles"}
+                {latestLive ? "Historical + streamed candles" : activeSample ? "Historical + sampled candle" : "Historical candles"}
               </text>
 
               {cursor && cursor.x>=10 && cursor.x<=490 && cursor.y>=15 && cursor.y<=230 && <g pointerEvents="none"><line x1={cursor.x} x2={cursor.x} y1="15" y2="281" stroke="#94a3b8" strokeDasharray="3 3" strokeWidth=".6"/><line x1="10" x2="490" y1={cursor.y} y2={cursor.y} stroke="#94a3b8" strokeDasharray="3 3" strokeWidth=".6"/></g>}
             </svg>
-            <div className="nt-chart-legend"><span style={{color:"#78a5f5"}}>{showAverages?"EMA 9":""}</span><span style={{color:"#f4c94c"}}>{showAverages?"EMA 21":""}</span><span>Dashed line: latest candle close · historical data</span></div>
+            <div className="nt-chart-legend"><span style={{color:"#78a5f5"}}>{showAverages?"EMA 9":""}</span><span style={{color:"#f4c94c"}}>{showAverages?"EMA 21":""}</span><span>Dashed line: latest displayed price {activeSample ? "· sampled" : "· candle data"}</span></div>
             {terminal && <div className="nt-quick-stats">{[["Liquidity",pair.liquidity?.usd],["24h volume",pair.volume?.h24],["Market cap",pair.marketCap]].map(([label,value])=><div key={label}><small>{label}</small><strong>{money(value)}</strong></div>)}</div>}
             {hover && <div className="nt-ohlc">{new Date(hover.time*1000).toLocaleString()} · O {formatPrice(hover.open)} · H {formatPrice(hover.high)} · L {formatPrice(hover.low)} · C {formatPrice(hover.close)}</div>}
             </div>
