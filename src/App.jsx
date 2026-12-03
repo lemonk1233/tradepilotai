@@ -428,6 +428,8 @@ function TokenChart({ pair, accessType, terminal = false }) {
   const [liveBars, setLiveBars] = useState([]);
   const [status, setStatus] = useState("Feed stopped");
   const [lastUpdate, setLastUpdate] = useState(null);
+  const [streamFresh, setStreamFresh] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 const enabled =
   expanded &&
   period === "minute" &&
@@ -451,13 +453,48 @@ const enabled =
     let socket;
     let cancelled = false;
     let tokenIdentity = "";
+    let retryTimer, watchdog, connectionTimer;
+    let attempts = 0;
+    const abort = new AbortController();
+    function disconnectSocket() {
+      clearTimeout(connectionTimer);
+      clearTimeout(watchdog);
+      if (socket) {
+        socket.onopen = socket.onmessage = socket.onclose = socket.onerror = null;
+        try { socket.close(); } catch {}
+        socket = null;
+      }
+    }
+    function retry(reason, permanent = false) {
+      if (cancelled) return;
+      disconnectSocket();
+      clearTimeout(retryTimer);
+      setStreamFresh(false);
+      if (permanent || attempts >= 3) {
+        setStatus(`${reason} · live feed stopped; snapshots available`);
+        setRunning(false);
+        return;
+      }
+      const delay = [10000, 30000, 60000][attempts++];
+      setRetryCount(attempts);
+      setStatus(`${reason} · reconnecting in ${delay / 1000}s`);
+      retryTimer = setTimeout(connect, delay);
+    }
+    function armWatchdog() {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => retry("No recent candle updates"), 90000);
+    }
 
     setLiveBars([]);
     
     setLastUpdate(null);
+    setStreamFresh(false);
+    setRetryCount(0);
     setStatus("Connecting...");
 
     async function connect() {
+      if (cancelled) return;
+      setStatus("Connecting...");
       try {
         const { data } = await supabase.auth.getSession();
         const token = data.session?.access_token;
@@ -465,10 +502,11 @@ const enabled =
         if (cancelled) return;
 
         if (!token) {
-          throw new Error("Please sign in again");
+          retry("Please sign in again", true);
+          return;
         }
 
-        const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/So11111111111111111111111111111111111111112");
+        const response = await fetch("https://api.dexscreener.com/token-pairs/v1/solana/So11111111111111111111111111111111111111112", {signal: AbortSignal.any([abort.signal, AbortSignal.timeout(10000)])});
         if (!response.ok) throw new Error("SOL/USD rate unavailable");
         const pairs = await response.json();
         const sol = pairs.filter(p => p.baseToken?.address === "So11111111111111111111111111111111111111112" && Number(p.priceUsd)>0).sort((a,b)=>(b.liquidity?.usd||0)-(a.liquidity?.usd||0))[0];
@@ -481,6 +519,7 @@ const enabled =
           `wss://${window.location.host}/api/live-stream?pair=${address}`
         );
 
+        connectionTimer = setTimeout(() => retry("Connection timed out"), 20000);
         socket.onopen = () => {
           if (cancelled) return;
 
@@ -499,13 +538,14 @@ const enabled =
             const result = JSON.parse(event.data);
 
             if (result.error) {
-              setStatus(result.error);
-              setRunning(false);
+              retry("Provider stream unavailable");
               return;
             }
 
-            if (result.status === "subscribed") {
+            if (result.status === "connected" || result.status === "subscribed") {
+              clearTimeout(connectionTimer);
               setStatus("Connected - waiting for trades");
+              armWatchdog();
             }
 
             if (result.type !== "candle") return;
@@ -515,7 +555,8 @@ const enabled =
             if (
               c.pair_address !== pair.pairAddress ||
               c.timeframe !== "5m" ||
-              c.token_address !== pair.baseToken.address
+              c.token_address !== pair.baseToken.address ||
+              c.base_mint !== "So11111111111111111111111111111111111111112"
             ) return;
 
             if (
@@ -569,6 +610,9 @@ const enabled =
                 .slice(-48);
             });
 
+            clearTimeout(connectionTimer);
+            armWatchdog();
+            setStreamFresh(true);
             setLastUpdate(new Date());
             setStatus("Receiving live candles");
 
@@ -577,20 +621,17 @@ const enabled =
 
         socket.onerror = () => {
           if (cancelled) return;
-          setStatus("Connection error");
-          setRunning(false);
+          retry("Connection error");
         };
 
         socket.onclose = event => {
           if (cancelled) return;
-          setStatus(event.reason || "Stream disconnected");
-          setRunning(false);
+          retry(event.reason || "Stream disconnected", event.code === 1008);
         };
 
       } catch (error) {
         if (cancelled) return;
-        setStatus(error.message);
-        setRunning(false);
+        retry("Live connection unavailable");
       }
     }
 
@@ -599,10 +640,10 @@ const enabled =
     return () => {
       cancelled = true;
       nexusStreamBusy = false;
-
-      try {
-        socket?.close();
-      } catch {}
+      clearTimeout(retryTimer);
+      abort.abort();
+      disconnectSocket();
+      setStreamFresh(false);
     };
 
   }, [running, enabled, pair.pairAddress, pair.baseToken.address]);
@@ -614,11 +655,15 @@ const enabled =
   const bucketSeconds = period === "minute" ? 300 : period === "hour" ? 3600 : 86400;
   const confirmedPoints = React.useMemo(() => {
     const merged = new Map(historicalPoints.map(c => [c.time,c]));
-    if (enabled) for (const bar of liveBars) merged.set(bar.time,bar);
+    if (enabled) for (const bar of liveBars) {
+      const existing = merged.get(bar.time);
+      if (!existing || bar.closed || bar.time + 300 > Date.now()/1000) merged.set(bar.time,bar);
+    }
     return [...merged.values()].sort((a,b)=>a.time-b.time).slice(-48);
   }, [historicalPoints,liveBars,enabled]);
-  const latestLive = enabled ? liveBars[liveBars.length-1] : null;
-  const activeSample = autoUpdate && !running && sample?.key === chartKey &&
+  const liveActive = running && enabled && streamFresh;
+  const latestLive = liveActive ? liveBars[liveBars.length-1] : null;
+  const activeSample = autoUpdate && !liveActive && sample?.key === chartKey &&
     Date.now() - sample.receivedAt < 20000 &&
     sample.time === Math.floor(Date.now() / 1000 / bucketSeconds) * bucketSeconds ? sample : null;
   const points = React.useMemo(() => {
@@ -662,7 +707,7 @@ const enabled =
     setPeriod(timeframe);
     setBusy(true);
     setChartError("");
-    if (timeframe !== period) { setPoints([]); setHistorySource("GeckoTerminal"); }
+    if (timeframe !== period) { setPoints([]); setHistorySource("GeckoTerminal"); setUpdated(null); }
 
     try {
       if (
@@ -734,7 +779,7 @@ const enabled =
       setHistorySource(data.source || "GeckoTerminal");
       setUpdated(new Date());
     } catch (err) {
-      setChartError("Chart error: " + err.message);
+      setChartError("Historical candles are currently unavailable. Try another pool or timeframe. Live prices may still be available.");
     } finally {
       setBusy(false);
     }
@@ -742,7 +787,7 @@ const enabled =
 
   React.useEffect(() => { if (terminal) loadChart("minute"); }, []);
   React.useEffect(() => {
-    if (!terminal || !expanded || busy || !autoUpdate || running) return;
+    if (!terminal || !expanded || busy || !autoUpdate || liveActive) return;
     let stopped = false, timer, lastHistory = Date.now(), historyBusy = false;
     const controller = new AbortController();
     setSample(null);
@@ -779,7 +824,7 @@ const enabled =
     }
     tick();
     return ()=>{stopped=true;clearTimeout(timer);controller.abort();};
-  }, [terminal,expanded,busy,autoUpdate,running,chartKey,bucketSeconds,pair.pairAddress,pair.baseToken.address,period]);
+  }, [terminal,expanded,busy,autoUpdate,liveActive,chartKey,bucketSeconds,pair.pairAddress,pair.baseToken.address,period]);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0);
   const [hover, setHover] = useState(null);
@@ -1018,9 +1063,9 @@ fontFamily: "Arial, sans-serif"
             marginBottom: 12
           }}>
             {[
-              ["minute", "5m · 4H"],
-              ["hour", "1h · 2D"],
-              ["day", "1D · 48D"]
+              ["minute", "5m"],
+              ["hour", "1h"],
+              ["day", "1D"]
             ].map(([value, label]) => (
               <button
                 key={value}
@@ -1042,18 +1087,18 @@ fontFamily: "Arial, sans-serif"
            <div className="nt-chart-body">
            {enabled && <div style={{marginBottom:12}}>
              <button disabled={busy} style={{...buttonStyle,width:"100%"}} onClick={() => { if (running) setStatus("Feed stopped"); setRunning(!running); }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
-             <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection.</p>
+             <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection. {running && retryCount > 0 && ` • Reconnect ${retryCount}/3`}</p>
            </div>}
-           <p style={{color:muted,fontSize:12}}>{historySource === "Dexploit" ? "Dexploit history · estimated USD using current SOL/USD rate" : "GeckoTerminal historical USD"}{latestLive ? " + Dexploit estimated USD live candles" : " chart"}</p>
+           <p style={{color:muted,fontSize:12}}>{historicalPoints.length ? (historySource === "Dexploit" ? "Dexploit history · estimated USD using current SOL/USD rate" : "GeckoTerminal historical USD") : "Historical data not loaded"}{latestLive ? " + Dexploit estimated USD live candles" : ""}</p>
            {terminal && <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",fontSize:11,margin:"6px 0"}}>
              <button style={{...buttonStyle,padding:"5px 9px",fontSize:11}} aria-pressed={autoUpdate} onClick={()=>{setAutoUpdate(v=>!v);setSample(null);}}>AUTO-UPDATE {autoUpdate?"ON":"OFF"}</button>
-             <span style={{color:activeSample?green:muted}}>{!autoUpdate?"Paused":running?"Stream active":activeSample?`● ${pollStatus} · ${new Date(activeSample.receivedAt).toLocaleTimeString()}`:pollStatus}</span>
-             <span style={{color:muted}}>DexScreener snapshots ~5s; current candle estimated. History refresh ~120s. Completed candles from {historySource}.</span>
+             <span style={{color:activeSample?green:muted}}>{!autoUpdate?"Paused":liveActive?"Stream active":activeSample?`● ${pollStatus} · ${new Date(activeSample.receivedAt).toLocaleTimeString()}`:pollStatus}</span>
+             <span style={{color:muted}}>DexScreener snapshots ~5s; current candle estimated. History refresh ~120s. {historicalPoints.length ? `History: ${historicalPoints.length} candles from ${historySource}.` : "No historical candles loaded."}</span>
            </div>}
            {busy && <p>Loading market data...</p>}
 
           {chartError && (
-            <p style={{ color: red }}>{chartError}</p>
+            <div style={{color:"#fbbf24",fontSize:12,padding:8}}>{chartError} <button style={{...buttonStyle,padding:"5px 9px",fontSize:11}} disabled={busy} onClick={()=>loadChart(period)}>Retry history</button></div>
           )}
 
                     {indicator && <div style={{background:"#101822",border:`1px solid ${setup?.fresh && setup?.continuous ? outlookColor : "#243244"}`,borderRadius:6,padding:12,margin:"8px 0"}}>
@@ -1063,6 +1108,7 @@ fontFamily: "Arial, sans-serif"
             {setup && setup.fresh && setup.continuous && <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>{setup.checks.map(([label,sign])=><span key={label} style={{fontSize:11,color:sign>0?green:sign<0?red:muted,background:"#080c12",padding:"5px 8px",borderRadius:4}}>{sign>0?"↑":sign<0?"↓":"—"} {label}</span>)}</div>}
             {setup && !setup.fresh && <p style={{color:"#fbbf24",fontSize:12}}>Refresh market data. Scenarios are hidden until completed candles are fresh.</p>}
           </div>}
+{historicalPoints.length > 0 && <p style={{fontSize:11,color:muted}}>{historicalPoints.length} historical candles · {new Date(historicalPoints[0].time*1000).toLocaleString()} – {new Date(historicalPoints.at(-1).time*1000).toLocaleString()} (candle start times)</p>}
 {points.length > 0 && (
             <div className="nt-chart-area">
               <div className="nt-chart-tools"><button aria-pressed={showAverages} onClick={()=>setShowAverages(v=>!v)} style={{color:showAverages?green:muted}}>EMA 9 / 21 {showAverages?"ON":"OFF"}</button><button onClick={() => setZoom(z => Math.min(3,z+0.25))}>＋</button><button onClick={() => {setZoom(z => Math.max(1,z-0.25));setPan(0);}}>−</button><button onClick={() => {setZoom(1);setPan(0);}}>Reset view</button>{zoom > 1 && <input aria-label="Pan chart" type="range" min="0" max="100" value={pan} onChange={e=>setPan(Number(e.target.value))}/>}</div>
@@ -1227,7 +1273,7 @@ fontFamily: "Arial, sans-serif"
                 fill={muted}
                 fontSize="10"
               >
-                {latestLive ? "Historical + streamed candles" : activeSample ? "Historical + sampled candle" : "Historical candles"}
+                {latestLive ? (historicalPoints.length ? "Historical + streamed candles" : "Streamed candles only") : activeSample ? (historicalPoints.length ? "Historical + sampled candle" : "Sampled price only") : historicalPoints.length ? "Historical candles" : "Previously received stream candles"}
               </text>
 
               {cursor && cursor.x>=10 && cursor.x<=490 && cursor.y>=15 && cursor.y<=230 && <g pointerEvents="none"><line x1={cursor.x} x2={cursor.x} y1="15" y2="281" stroke="#94a3b8" strokeDasharray="3 3" strokeWidth=".6"/><line x1="10" x2="490" y1={cursor.y} y2={cursor.y} stroke="#94a3b8" strokeDasharray="3 3" strokeWidth=".6"/></g>}
