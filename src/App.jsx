@@ -7,6 +7,17 @@ import AccessGate from "./AccessGate";
 import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
 import InstallApp from "./InstallApp";
+const NEXUS_TERMINAL_CSS = `
+.nt-shell button {transition:background .15s,border-color .15s;}
+.nt-shell .nt-nav button {padding:10px 12px;font-size:12px;border-radius:6px;}
+.nt-usage {display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
+.nt-usage p {margin:0;font-size:13px;}.nt-usage small{flex:1;min-width:180px;font-size:11px;}.nt-usage button{width:auto!important;margin:0!important;padding:9px 12px;}
+.nt-workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,330px);gap:12px;margin-top:18px;align-items:start;}
+.nt-main,.nt-watch{min-width:0;background:#0c121b;border:1px solid #243244;border-radius:8px;overflow:hidden;}
+.nt-section-title{padding:13px 15px;border-bottom:1px solid #243244;font-size:12px;font-weight:700;letter-spacing:1px;color:#42e6a4;display:flex;justify-content:space-between;gap:8px;}.nt-section-title small{font-weight:400;color:#94a3b8;letter-spacing:0;}
+.nt-focus{border:0!important;border-radius:0!important;padding:16px!important;background:#0c121b!important;min-width:0;}.nt-focus h2{margin:12px 0;}.nt-focus button{border-radius:6px;font-size:12px;}.nt-price-row{display:flex;align-items:center;gap:12px;font-size:13px;}.nt-price-row button,.nt-chart-tools button,.nt-watch-tabs button{background:#141f2b;color:#e8eef7;border:1px solid #243244;border-radius:5px;padding:8px 12px;cursor:pointer;}.nt-chart-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}.nt-chart-area{overflow:hidden;}.nt-ohlc{color:#94a3b8;font-size:11px;min-height:18px;overflow-wrap:anywhere;}.nt-watch-tabs{display:flex;gap:5px;padding:10px;}.nt-watch-tabs button{flex:1;font-size:12px;}.nt-watch-tabs button[aria-pressed=true]{color:#42e6a4;border-color:#42e6a4;}.nt-watch-label{display:flex;justify-content:space-between;color:#94a3b8;font-size:11px;padding:10px 12px;border-bottom:1px solid #243244;}.nt-watch-row{display:flex;align-items:center;border-bottom:1px solid #1c2836;padding:4px;}.nt-watch-row.active{background:#142c29;border-left:2px solid #42e6a4;}.nt-watch-star{background:none;border:0;color:#42e6a4;font-size:18px;cursor:pointer;padding:7px;}.nt-watch-select{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;width:100%;min-width:0;padding:8px 5px;color:#e8eef7;background:none;border:0;cursor:pointer;}.nt-watch-select span{min-width:0;}.nt-watch-select span:last-child{text-align:right;flex-shrink:0;}.nt-watch-select strong{display:block;font-size:12px;}.nt-watch-select small{display:block;font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:135px;}.nt-note,.nt-empty p{color:#94a3b8;font-size:12px;line-height:1.6;padding:12px;}.nt-empty{min-height:280px;display:grid;align-content:center;text-align:center;padding:20px;}.nt-empty p{padding:0;margin:5px;}
+@media(max-width:850px){.nt-workspace{grid-template-columns:1fr;}.nt-watch{grid-row:1;max-height:330px;overflow:auto;}.nt-nav{gap:5px!important;}.nt-nav button{padding:8px 5px!important;font-size:10px!important;}.nt-usage{gap:8px;}.nt-focus{padding:10px!important;}}
+`;
 const API = "https://api.dexscreener.com";
 
 const theme = {
@@ -395,7 +406,7 @@ function RugPullDetector({ pair }) {
 
 let nexusStreamBusy = false;
 
-function TokenChart({ pair, accessType }) {
+function TokenChart({ pair, accessType, terminal = false }) {
   const [expanded, setExpanded] = useState(false);
   const [historicalPoints, setPoints] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -694,6 +705,10 @@ async function fetchChartWithRetry(url) {
     }
   }
 
+  React.useEffect(() => { if (terminal) loadChart("minute"); }, []);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState(0);
+  const [hover, setHover] = useState(null);
   function ema(values, length) {
     const k = 2 / (length + 1);
     return values.reduce(
@@ -1018,12 +1033,15 @@ fontFamily: "Arial, sans-serif"
   </div>
 )}
           {points.length > 1 && (
+            <div className="nt-chart-area">
+              <div className="nt-chart-tools"><button onClick={() => setZoom(z => Math.min(3,z+0.25))}>＋</button><button onClick={() => {setZoom(z => Math.max(1,z-0.25));setPan(0);}}>−</button><button onClick={() => {setZoom(1);setPan(0);}}>Reset view</button>{zoom > 1 && <input aria-label="Pan chart" type="range" min="0" max="100" value={pan} onChange={e=>setPan(Number(e.target.value))}/>}</div>
             <svg
-  viewBox={showLevels ? "0 0 660 265" : "0 0 500 265"}
+  viewBox={`${(showLevels ? 660 : 500)*(1-1/zoom)*pan/100} 0 ${(showLevels ? 660 : 500)/zoom} 265`}
+   onMouseMove={e=>{const r=e.currentTarget.getBoundingClientRect(); const x=((e.clientX-r.left)/r.width)*(showLevels?660:500)/zoom+(showLevels?660:500)*(1-1/zoom)*pan/100; setHover(points[Math.max(0,Math.min(points.length-1,Math.round((x-20)/candleWidth)))]);}} onMouseLeave={()=>setHover(null)}
   width="100%"
   style={{
     display: "block",
-    height: fullScreen ? "65vh" : "auto"
+    height: fullScreen ? "65vh" : terminal ? "clamp(240px, 43vh, 520px)" : "auto"
   }}
 >
 
@@ -1301,6 +1319,8 @@ fontFamily: "Arial, sans-serif"
               </text>
 
             </svg>
+            {hover && <div className="nt-ohlc">{new Date(hover.time*1000).toLocaleString()} · O {formatPrice(hover.open)} · H {formatPrice(hover.high)} · L {formatPrice(hover.low)} · C {formatPrice(hover.close)}</div>}
+            </div>
           )}
 
           {indicator && !busy && !setup && !chartError && (
@@ -2133,6 +2153,14 @@ if (highActivity === true) {
     setLoading(false);
   }
 }
+  const [selectedPair, setSelectedPair] = useState(null);
+  const [watchIds, setWatchIds] = useState(() => {
+    try { const saved = JSON.parse(localStorage.getItem(`tp-watch-${userId}`) || "[]"); return Array.isArray(saved) ? saved.filter(x => typeof x === "string").slice(0,50) : []; } catch { return []; }
+  });
+  function toggleWatch(pair) {
+    setWatchIds(old => { const next = old.includes(pair.pairAddress) ? old.filter(x=>x!==pair.pairAddress) : [...old,pair.pairAddress].slice(0,50); try {localStorage.setItem(`tp-watch-${userId}`,JSON.stringify(next));} catch {} return next; });
+  }
+  const [watchOnly,setWatchOnly] = useState(false);
   const visibleTokens = tokens.filter((pair) => {
     const age = tokenAge(pair);
 
@@ -2147,6 +2175,8 @@ if (highActivity === true) {
     return true;
   });
 
+  const displayedPairs = watchOnly ? visibleTokens.filter(p=>watchIds.includes(p.pairAddress)) : visibleTokens;
+  const focusPair = displayedPairs.find(p=>p.pairAddress===selectedPair) || displayedPairs[0];
   return (
     <div
       style={{
@@ -2158,7 +2188,8 @@ if (highActivity === true) {
         boxSizing: "border-box",
       }}
     >
-      <div style={{ maxWidth: 1100, margin: "auto" }}>
+      <div className="nt-shell" style={{ maxWidth: 1640, margin: "auto" }}>
+        <style>{NEXUS_TERMINAL_CSS}</style>
         <div
           style={{
             color: theme.green,
@@ -2166,7 +2197,7 @@ if (highActivity === true) {
             letterSpacing: 3,
           }}
         >
-          SOLANA MARKET INTELLIGENCE
+          NEXUS TERMINAL / SOLANA
         </div>
 
        
@@ -2226,7 +2257,7 @@ if (highActivity === true) {
     </div>
   </div>
 </div>
-<div style={{ display: "flex", gap: 12, marginBottom: 24 }}>
+<div className="nt-nav" style={{ display: "flex", gap: 12, marginBottom: 24 }}> 
   <button
     style={{
       ...buttonStyle,
@@ -2270,7 +2301,7 @@ if (highActivity === true) {
           Live market research, momentum and risk analysis.
         </p>
 <InstallApp />
-{!isPro && <div style={{background: theme.panel, border: `1px solid ${theme.border}`, padding: 16, borderRadius: 12, marginTop: 12}}>
+{!isPro && <div className="nt-usage" style={{background: theme.panel, border: `1px solid ${theme.border}`, padding: 16, borderRadius: 12, marginTop: 12}}>
   <strong style={{color: theme.green}}>FREE PLAN</strong>
   <p>Token searches: {usage ? `${usage.searches_remaining}/10 left` : "Checking…"}</p>
   <p>AI discoveries: {usage ? `${usage.discoveries_remaining}/15 left` : "Checking…"}</p>
@@ -2485,35 +2516,19 @@ aria-label="Search token name or address"
           </div>
         )}
 
-        <h2 style={{ marginTop: 30 }}>
-          {mode === "discovery"
-            ? "Discovered Tokens"
-            : "Market Results"}
-        </h2>
-
-        {!loading && visibleTokens.length === 0 && (
-          <p style={{ color: theme.muted }}>
-            {tokens.length
-              ? "No tokens in this category."
-              : "Search a token or start token discovery."}
-          </p>
-        )}
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
-            gap: 16,
-          }}
-        >
-          {visibleTokens.map((pair, index) => {
+        <div className="nt-workspace">
+          <main className="nt-main">
+            <div className="nt-section-title">CHART WORKSPACE <small>USD · Historical candles</small></div>
+            {!focusPair && <div className="nt-empty"><h2>Explore the market</h2><p>Search a token or use AI Token Discovery to load real market data.</p><p>No search allowance is spent until you submit a search or discovery.</p></div>}
+          {(focusPair ? [focusPair] : []).map((pair) => {
+            const index = tokens.indexOf(pair);
             const assessment = isPro ? analyze(pair) : [];
             const trend = momentum(pair);
 
             return (
               <div
                 key={pair.pairAddress || index}
+                className="nt-focus"
                 style={{
                   background: theme.panel,
                   border: `1px solid ${theme.border}`,
@@ -2579,11 +2594,12 @@ aria-label="Search token name or address"
                   Pair age: {formatAge(pair)}
                 </p>
 
+                <div className="nt-price-row"><button onClick={()=>toggleWatch(pair)} aria-label="Toggle watchlist">{watchIds.includes(pair.pairAddress) ? "★ Saved" : "☆ Watch"}</button><span style={{color:Number(pair.priceChange?.h24)>=0?theme.green:"#ff647c"}}>{change(pair.priceChange?.h24)} · 24h</span></div>
                 <h2 style={{ fontSize: 27 }}>
                   {price(pair.priceUsd)}
                 </h2>
 
-                <TokenChart pair={pair} accessType={accessType} />
+                <TokenChart key={pair.pairAddress} pair={pair} accessType={accessType} terminal />
                 <a
   href={`https://dexscreener.com/solana/${pair.pairAddress}`}
   target="_blank"
@@ -2806,8 +2822,16 @@ aria-label="Search token name or address"
               </div>
             );
           })}
+          </main>
+          <aside className="nt-watch">
+            <div className="nt-section-title">MARKET WATCH <small>{visibleTokens.length} pairs</small></div>
+            <div className="nt-watch-tabs"><button aria-pressed={!watchOnly} onClick={()=>setWatchOnly(false)}>Results</button><button aria-pressed={watchOnly} onClick={()=>setWatchOnly(true)}>★ Saved ({watchIds.length})</button></div>
+            <div className="nt-watch-label"><span>Token / pair</span><span>Price · 24h</span></div>
+            {displayedPairs.map(p=><div className={`nt-watch-row ${focusPair?.pairAddress===p.pairAddress?"active":""}`} key={p.pairAddress}><button className="nt-watch-star" aria-label="Toggle saved token" onClick={()=>toggleWatch(p)}>{watchIds.includes(p.pairAddress)?"★":"☆"}</button><button className="nt-watch-select" onClick={()=>setSelectedPair(p.pairAddress)}><span><strong>{p.baseToken?.symbol}</strong><small>{p.baseToken?.name} / {p.quoteToken?.symbol}</small></span><span><strong>{price(p.priceUsd)}</strong><small style={{color:p.priceChange?.h24==null?theme.muted:Number(p.priceChange.h24)>=0?theme.green:"#ff647c"}}>{change(p.priceChange?.h24)}</small></span></button></div>)}
+            {!displayedPairs.length && <p className="nt-note">{watchOnly?"Saved pairs appear here when included in your current search or discovery results.":"Search or discover tokens to populate this list."}</p>}
+            <p className="nt-note">Prices are snapshots from your last scan. Saved pair IDs stay on this device. Search/discovery limits still apply.</p>
+          </aside>
         </div>
-
         </div>               
         {activePage === "assistant" && (
   isPro ? <ResearchAssistant /> : <LockedFeature name="AI Assistant" />
