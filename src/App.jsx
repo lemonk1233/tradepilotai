@@ -20,6 +20,8 @@ const NEXUS_TERMINAL_CSS = `
 .nt-shell{max-width:1800px!important}.nt-shell .nt-brand{margin:8px 0 12px!important;gap:10px!important}.nt-brand svg{width:36px;height:36px}.nt-brand h1{font-size:22px}.nt-brand h1+div{display:none}.nt-nav{margin-bottom:8px!important}.nt-shell .nt-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px!important;margin-top:10px!important;border-radius:6px!important}.nt-toolbar form{flex:1;min-width:240px;flex-wrap:nowrap!important}.nt-toolbar input{padding:8px!important;font-size:13px!important;min-width:80px!important}.nt-toolbar button{width:auto!important;margin:0!important;padding:9px 12px!important;font-size:11px!important;border-radius:5px!important}.nt-toolbar p{flex-basis:100%;margin:0!important;font-size:10px!important}.nt-shell .nt-usage{padding:8px 12px!important;margin-top:6px!important}.nt-shell .nt-intel{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:8px 12px!important;margin-top:8px!important}.nt-intel h3,.nt-intel p{margin:0;font-size:11px!important}.nt-workspace{margin-top:8px;gap:8px;grid-template-columns:minmax(0,1fr) minmax(245px,300px)}.nt-watch{position:sticky;top:8px;max-height:75vh;overflow:auto}.nt-watch-row{padding:2px}.nt-watch-select{padding:6px 4px}.nt-watch-select .nt-token-id{text-align:left;flex:1}.nt-token-logo{width:23px;height:23px;border-radius:50%;object-fit:cover;flex-shrink:0;background:#243244}.nt-chart-area{position:relative}.nt-chart-area svg{height:auto!important;aspect-ratio: 2.25;min-height:240px}.nt-chart-wrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.nt-chart-wrap>button{width:auto!important;margin:0!important;padding:7px 10px!important}.nt-chart-wrap>.nt-timeframes{flex:1;min-width:150px;margin:0!important}.nt-chart-wrap>.nt-timeframes button{padding:7px!important}.nt-chart-wrap>.nt-chart-body{flex-basis:100%;min-width:0}.nt-nexus-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px!important;margin:4px 0!important}.nt-nexus-summary h2{font-size:16px!important;margin:0!important}.nt-focus>h2{font-size:22px!important;margin:5px 0!important}.nt-focus>p{margin:5px 0}.nt-focus>button,.nt-focus>a{padding:8px!important}.nt-chart-tools{margin:5px 0}.nt-chart-tools button{padding:5px 9px}.nt-shell .nt-nav{position:sticky;top:0;z-index:5;background:#080c12;padding:4px 0}.nt-shell .nt-intro{font-size:11px;margin:4px 0}.nt-axis{font-size:10px;fill:#94a3b8}.nt-chart-body>p{margin:5px 0}.nt-chart-body>div{max-width:100%}
 @media(max-width:850px){.nt-workspace{grid-template-columns:1fr}.nt-watch{position:static;grid-row:auto;max-height:340px}.nt-toolbar form{min-width:100%}.nt-chart-area svg{min-height:160px}.nt-shell .nt-nav{position:static}.nt-brand h1{font-size:18px}}
 
+
+.nt-shell .nt-chart-wrap{border:0!important;padding:5px!important;margin-top:4px!important;border-radius:3px!important;background:#0a0e15!important}.nt-chart-wrap>.nt-timeframes button,.nt-chart-wrap>button{background:transparent!important;border:0!important;color:#94a3b8!important;box-shadow:none!important}.nt-chart-wrap>.nt-timeframes button[style*="rgb(23, 77, 59)"],.nt-chart-wrap>button[aria-pressed=true]{color:#42e6a4!important}.nt-chart-area svg{aspect-ratio:1.85!important;min-height:250px;max-height:61vh}.nt-chart-tools button{border:0;background:transparent;padding:5px 8px}.nt-chart-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:10px;color:#94a3b8;padding:5px 8px}.nt-quick-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0}.nt-quick-stats>div{background:#101822;padding:9px;border-radius:3px;min-width:0}.nt-quick-stats small{display:block;color:#94a3b8;font-size:11px;margin-bottom:4px}.nt-quick-stats strong{font-size:14px;overflow-wrap:anywhere}.nt-focus{padding:10px!important}.nt-main,.nt-watch{border-radius:4px!important}.nt-shell .nt-nav button{padding:8px!important;border-radius:4px!important}.nt-shell .nt-brand{margin:4px 0!important}.nt-focus>p{font-size:10px!important}.nt-chart-wrap>.nt-timeframes{flex:0 1 auto!important}.nt-chart-wrap>.nt-timeframes button{white-space:nowrap}.nt-chart-wrap .nt-chart-body{width:100%}.nt-chart-area{background:#0a0e15}.nt-chart-wrap .nt-nexus-summary{border-radius:4px!important}@media(max-width:850px){.nt-chart-area svg{min-height:190px;max-height:none}.nt-quick-stats strong{font-size:11px}.nt-chart-wrap>.nt-timeframes{flex:1 1 100%!important}}
 `;
 const API = "https://api.dexscreener.com";
 
@@ -650,7 +652,8 @@ async function fetchChartWithRetry(url) {
       open: Number(c[1]),
       high: Number(c[2]),
       low: Number(c[3]),
-      close: Number(c[4])
+      close: Number(c[4]),
+      volume: c[5] != null && Number.isFinite(Number(c[5])) && Number(c[5]) >= 0 ? Number(c[5]) : null
     }))
     .filter(c =>
       [c.time, c.open, c.high, c.low, c.close]
@@ -685,10 +688,11 @@ async function fetchChartWithRetry(url) {
           open: Number(c[1]),
           high: Number(c[2]),
           low: Number(c[3]),
-          close: Number(c[4])
+          close: Number(c[4]),
+      volume: c[5] != null && Number.isFinite(Number(c[5])) && Number(c[5]) >= 0 ? Number(c[5]) : null
         }))
         .filter(c =>
-          Object.values(c).every(Number.isFinite) &&
+          [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite) &&
           c.low > 0 &&
           c.high >= Math.max(c.open, c.close) &&
           c.low <= Math.min(c.open, c.close)
@@ -803,6 +807,15 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
   }
 
   const setup = calculateSetup();
+  const [showAverages, setShowAverages] = useState(true);
+  const [cursor, setCursor] = useState(null);
+  const averageSeries = length => {
+    let previous;
+    return points.map(c => { previous = previous === undefined ? c.close : previous + (c.close - previous) * 2 / (length + 1); return previous; });
+  };
+  const ema9 = averageSeries(9), ema21 = averageSeries(21);
+  const maxVolume = Math.max(0, ...points.map(c => c.volume ?? 0));
+  const lastClose = points.at(-1)?.close;
   const showProjection = indicator && !!setup && setup.fresh && setup.continuous && setup.direction !== "NEUTRAL";
 const showLevels = showProjection && setup.validSetup;
 
@@ -814,6 +827,7 @@ const showLevels = showProjection && setup.validSetup;
     c => [c.high, c.low]
   );
 
+  if (showAverages) chartValues.push(...ema9, ...ema21);
   if (showProjection) {
     chartValues.push(setup.scenario);
   }
@@ -853,7 +867,7 @@ const showLevels = showProjection && setup.validSetup;
 
   return (
     <div className="nt-chart-component" style={{ marginBottom: 8 }}> 
-      <button
+      {!terminal && <button
         disabled={busy}
         onClick={() =>
           expanded ? setExpanded(false) : loadChart(period)
@@ -861,7 +875,7 @@ const showLevels = showProjection && setup.validSetup;
         style={{ ...buttonStyle, width: "100%" }}
       >
         {expanded ? "HIDE PRICE CHART" : "VIEW PRICE CHART"}
-      </button>
+      </button>}
 
       {expanded && ((content) =>
   fullScreen ? createPortal(content, document.body) : content
@@ -950,9 +964,9 @@ fontFamily: "Arial, sans-serif"
             marginBottom: 12
           }}>
             {[
-              ["minute", "4H"],
-              ["hour", "2D"],
-              ["day", "48D"]
+              ["minute", "5m · 4H"],
+              ["hour", "1h · 2D"],
+              ["day", "1D · 48D"]
             ].map(([value, label]) => (
               <button
                 key={value}
@@ -985,10 +999,10 @@ fontFamily: "Arial, sans-serif"
 
           {points.length > 1 && (
             <div className="nt-chart-area">
-              <div className="nt-chart-tools"><button onClick={() => setZoom(z => Math.min(3,z+0.25))}>＋</button><button onClick={() => {setZoom(z => Math.max(1,z-0.25));setPan(0);}}>−</button><button onClick={() => {setZoom(1);setPan(0);}}>Reset view</button>{zoom > 1 && <input aria-label="Pan chart" type="range" min="0" max="100" value={pan} onChange={e=>setPan(Number(e.target.value))}/>}</div>
+              <div className="nt-chart-tools"><button aria-pressed={showAverages} onClick={()=>setShowAverages(v=>!v)} style={{color:showAverages?green:muted}}>EMA 9 / 21 {showAverages?"ON":"OFF"}</button><button onClick={() => setZoom(z => Math.min(3,z+0.25))}>＋</button><button onClick={() => {setZoom(z => Math.max(1,z-0.25));setPan(0);}}>−</button><button onClick={() => {setZoom(1);setPan(0);}}>Reset view</button>{zoom > 1 && <input aria-label="Pan chart" type="range" min="0" max="100" value={pan} onChange={e=>setPan(Number(e.target.value))}/>}</div>
             <svg
-  viewBox={`${(showLevels ? 730 : 575)*(1-1/zoom)*pan/100} 0 ${(showLevels ? 730 : 575)/zoom} 265`} preserveAspectRatio="none"
-   onMouseMove={e=>{const r=e.currentTarget.getBoundingClientRect(); const x=((e.clientX-r.left)/r.width)*(showLevels?730:575)/zoom+(showLevels?730:575)*(1-1/zoom)*pan/100; setHover(points[Math.max(0,Math.min(points.length-1,Math.round((x-20)/candleWidth)))]);}} onMouseLeave={()=>setHover(null)}
+  viewBox={`${(showLevels ? 730 : 575)*(1-1/zoom)*pan/100} 0 ${(showLevels ? 730 : 575)/zoom} 310`} preserveAspectRatio="none"
+   onMouseMove={e=>{const r=e.currentTarget.getBoundingClientRect(); const x=((e.clientX-r.left)/r.width)*(showLevels?730:575)/zoom+(showLevels?730:575)*(1-1/zoom)*pan/100; setHover(points[Math.max(0,Math.min(points.length-1,Math.round((x-20)/candleWidth)))]); setCursor({x,y:(e.clientY-r.top)/r.height*310});}} onMouseLeave={()=>{setHover(null);setCursor(null);}}
   width="100%"
   style={{
     display: "block",
@@ -1006,14 +1020,19 @@ fontFamily: "Arial, sans-serif"
                       y1={getY(value)}
                       y2={getY(value)}
                       stroke="#243244"
-                      strokeDasharray="4 4"
+                      strokeOpacity="0.65"
                     />
                   </g>
                 );
               })}
 
+              {Array.from({length:7},(_,i)=><line key={`grid-v-${i}`} x1={20+i*75} x2={20+i*75} y1="15" y2="230" stroke="#243244" strokeOpacity="0.65" strokeWidth="0.6"/>)}
+              {showAverages && [[ema9,"#78a5f5"],[ema21,"#f4c94c"]].map(([series,color],j)=><polyline key={j} points={series.map((v,i)=>`${20+i*candleWidth},${getY(v)}`).join(" ")} fill="none" stroke={color} strokeWidth="1.6"/>)}
+              {maxVolume > 0 && points.map((c,i)=>c.volume != null && <rect key={`vol-${c.time}`} x={20+i*candleWidth-candleWidth*.35} y={281-c.volume/maxVolume*35} width={candleWidth*.7} height={c.volume/maxVolume*35} fill={c.close>=c.open?green:red} opacity=".42"/>)}
+              <text x="12" y="242" fill={muted} fontSize="7">{maxVolume>0?"VOLUME (USD)":"VOLUME UNAVAILABLE"}</text>
+              {lastClose != null && <g><line x1="10" x2="490" y1={getY(lastClose)} y2={getY(lastClose)} stroke={green} strokeDasharray="3 3" strokeWidth=".8"/>{zoom===1 && !showLevels && <><rect x="493" y={getY(lastClose)-7} width="81" height="14" rx="2" fill="#174d3b"/><text x="533" y={getY(lastClose)+3} textAnchor="middle" fontSize="8" fill={green}>{formatPrice(lastClose)}</text></>}</g>}
               {zoom === 1 && Array.from({length:5},(_,i)=>{const v=min+(max-min)*i/4;return <text key={`price-${i}`} x={showLevels?665:498} y={getY(v)+3} fill={muted} fontSize="9">{formatPrice(v)}</text>;})}
-              {zoom === 1 && points.filter((_,i)=>i===0 || i===Math.floor(points.length/3) || i===Math.floor(points.length*2/3) || i===points.length-1).map(c=>{const i=points.indexOf(c);return <text key={`time-${c.time}`} x={20+i*candleWidth} y="245" fill={muted} fontSize="8" textAnchor={i===0?"start":"middle"}>{new Date(c.time*1000).toLocaleString(undefined,period==="minute"?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",...(period==="hour"?{hour:"2-digit"}:{})})}</text>;})}
+              {zoom === 1 && points.filter((_,i)=>i===0 || i===Math.floor(points.length/3) || i===Math.floor(points.length*2/3) || i===points.length-1).map(c=>{const i=points.indexOf(c);return <text key={`time-${c.time}`} x={20+i*candleWidth} y="295" fill={muted} fontSize="8" textAnchor={i===0?"start":"middle"}>{new Date(c.time*1000).toLocaleString(undefined,period==="minute"?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",...(period==="hour"?{hour:"2-digit"}:{})})}</text>;})}
               {showProjection && (
                 <rect
                   x="350"
@@ -1264,14 +1283,17 @@ fontFamily: "Arial, sans-serif"
 
               <text
                 x="15"
-                y="263"
+                y="307"
                 fill={muted}
                 fontSize="10"
               >
                 {latestLive ? "Historical + streamed candles" : "Historical candles"}
               </text>
 
+              {cursor && cursor.x>=10 && cursor.x<=490 && cursor.y>=15 && cursor.y<=230 && <g pointerEvents="none"><line x1={cursor.x} x2={cursor.x} y1="15" y2="281" stroke="#94a3b8" strokeDasharray="3 3" strokeWidth=".6"/><line x1="10" x2="490" y1={cursor.y} y2={cursor.y} stroke="#94a3b8" strokeDasharray="3 3" strokeWidth=".6"/></g>}
             </svg>
+            <div className="nt-chart-legend"><span style={{color:"#78a5f5"}}>{showAverages?"EMA 9":""}</span><span style={{color:"#f4c94c"}}>{showAverages?"EMA 21":""}</span><span>Dashed line: latest candle close · historical data</span></div>
+            {terminal && <div className="nt-quick-stats">{[["Liquidity",pair.liquidity?.usd],["24h volume",pair.volume?.h24],["Market cap",pair.marketCap]].map(([label,value])=><div key={label}><small>{label}</small><strong>{money(value)}</strong></div>)}</div>}
             {hover && <div className="nt-ohlc">{new Date(hover.time*1000).toLocaleString()} · O {formatPrice(hover.open)} · H {formatPrice(hover.high)} · L {formatPrice(hover.low)} · C {formatPrice(hover.close)}</div>}
             </div>
           )}
