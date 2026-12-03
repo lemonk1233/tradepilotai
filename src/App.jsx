@@ -17,6 +17,9 @@ const NEXUS_TERMINAL_CSS = `
 .nt-section-title{padding:13px 15px;border-bottom:1px solid #243244;font-size:12px;font-weight:700;letter-spacing:1px;color:#42e6a4;display:flex;justify-content:space-between;gap:8px;}.nt-section-title small{font-weight:400;color:#94a3b8;letter-spacing:0;}
 .nt-focus{border:0!important;border-radius:0!important;padding:16px!important;background:#0c121b!important;min-width:0;}.nt-focus h2{margin:12px 0;}.nt-focus button{border-radius:6px;font-size:12px;}.nt-price-row{display:flex;align-items:center;gap:12px;font-size:13px;}.nt-price-row button,.nt-chart-tools button,.nt-watch-tabs button{background:#141f2b;color:#e8eef7;border:1px solid #243244;border-radius:5px;padding:8px 12px;cursor:pointer;}.nt-chart-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}.nt-chart-area{overflow:hidden;}.nt-ohlc{color:#94a3b8;font-size:11px;min-height:18px;overflow-wrap:anywhere;}.nt-watch-tabs{display:flex;gap:5px;padding:10px;}.nt-watch-tabs button{flex:1;font-size:12px;}.nt-watch-tabs button[aria-pressed=true]{color:#42e6a4;border-color:#42e6a4;}.nt-watch-label{display:flex;justify-content:space-between;color:#94a3b8;font-size:11px;padding:10px 12px;border-bottom:1px solid #243244;}.nt-watch-row{display:flex;align-items:center;border-bottom:1px solid #1c2836;padding:4px;}.nt-watch-row.active{background:#142c29;border-left:2px solid #42e6a4;}.nt-watch-star{background:none;border:0;color:#42e6a4;font-size:18px;cursor:pointer;padding:7px;}.nt-watch-select{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;width:100%;min-width:0;padding:8px 5px;color:#e8eef7;background:none;border:0;cursor:pointer;}.nt-watch-select span{min-width:0;}.nt-watch-select span:last-child{text-align:right;flex-shrink:0;}.nt-watch-select strong{display:block;font-size:12px;}.nt-watch-select small{display:block;font-size:10px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:135px;}.nt-note,.nt-empty p{color:#94a3b8;font-size:12px;line-height:1.6;padding:12px;}.nt-empty{min-height:280px;display:grid;align-content:center;text-align:center;padding:20px;}.nt-empty p{padding:0;margin:5px;}
 @media(max-width:850px){.nt-workspace{grid-template-columns:1fr;}.nt-watch{grid-row:1;max-height:330px;overflow:auto;}.nt-nav{gap:5px!important;}.nt-nav button{padding:8px 5px!important;font-size:10px!important;}.nt-usage{gap:8px;}.nt-focus{padding:10px!important;}}
+.nt-shell{max-width:1800px!important}.nt-shell .nt-brand{margin:8px 0 12px!important;gap:10px!important}.nt-brand svg{width:36px;height:36px}.nt-brand h1{font-size:22px}.nt-brand h1+div{display:none}.nt-nav{margin-bottom:8px!important}.nt-shell .nt-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px!important;margin-top:10px!important;border-radius:6px!important}.nt-toolbar form{flex:1;min-width:240px;flex-wrap:nowrap!important}.nt-toolbar input{padding:8px!important;font-size:13px!important;min-width:80px!important}.nt-toolbar button{width:auto!important;margin:0!important;padding:9px 12px!important;font-size:11px!important;border-radius:5px!important}.nt-toolbar p{flex-basis:100%;margin:0!important;font-size:10px!important}.nt-shell .nt-usage{padding:8px 12px!important;margin-top:6px!important}.nt-shell .nt-intel{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:8px 12px!important;margin-top:8px!important}.nt-intel h3,.nt-intel p{margin:0;font-size:11px!important}.nt-workspace{margin-top:8px;gap:8px;grid-template-columns:minmax(0,1fr) minmax(245px,300px)}.nt-watch{position:sticky;top:8px;max-height:75vh;overflow:auto}.nt-watch-row{padding:2px}.nt-watch-select{padding:6px 4px}.nt-watch-select .nt-token-id{text-align:left;flex:1}.nt-token-logo{width:23px;height:23px;border-radius:50%;object-fit:cover;flex-shrink:0;background:#243244}.nt-chart-area{position:relative}.nt-chart-area svg{height:auto!important;aspect-ratio: 2.25;min-height:240px}.nt-chart-wrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.nt-chart-wrap>button{width:auto!important;margin:0!important;padding:7px 10px!important}.nt-chart-wrap>.nt-timeframes{flex:1;min-width:150px;margin:0!important}.nt-chart-wrap>.nt-timeframes button{padding:7px!important}.nt-chart-wrap>.nt-chart-body{flex-basis:100%;min-width:0}.nt-nexus-summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px!important;margin:4px 0!important}.nt-nexus-summary h2{font-size:16px!important;margin:0!important}.nt-focus>h2{font-size:22px!important;margin:5px 0!important}.nt-focus>p{margin:5px 0}.nt-focus>button,.nt-focus>a{padding:8px!important}.nt-chart-tools{margin:5px 0}.nt-chart-tools button{padding:5px 9px}.nt-shell .nt-nav{position:sticky;top:0;z-index:5;background:#080c12;padding:4px 0}.nt-shell .nt-intro{font-size:11px;margin:4px 0}.nt-axis{font-size:10px;fill:#94a3b8}.nt-chart-body>p{margin:5px 0}.nt-chart-body>div{max-width:100%}
+@media(max-width:850px){.nt-workspace{grid-template-columns:1fr}.nt-watch{position:static;grid-row:auto;max-height:340px}.nt-toolbar form{min-width:100%}.nt-chart-area svg{min-height:160px}.nt-shell .nt-nav{position:static}.nt-brand h1{font-size:18px}}
+
 `;
 const API = "https://api.dexscreener.com";
 
@@ -849,7 +852,7 @@ const showLevels = showProjection && setup.validSetup;
       : muted;
 
   return (
-    <div style={{ marginBottom: 20 }}>
+    <div className="nt-chart-component" style={{ marginBottom: 8 }}> 
       <button
         disabled={busy}
         onClick={() =>
@@ -863,7 +866,7 @@ const showLevels = showProjection && setup.validSetup;
       {expanded && ((content) =>
   fullScreen ? createPortal(content, document.body) : content
 )(
-      <div style={{
+      <div className={terminal && !fullScreen ? "nt-chart-wrap" : undefined} style={{
   background: "#080c12",
   border: "1px solid #243244",
   borderRadius: 12,
@@ -941,7 +944,7 @@ fontFamily: "Arial, sans-serif"
             ✦ NEXUS AI INDICATOR {indicator ? "ON" : "OFF"}
           </button>
 
-          <div style={{
+          <div className="nt-timeframes" style={{
             display: "flex",
             gap: 6,
             marginBottom: 12
@@ -968,6 +971,7 @@ fontFamily: "Arial, sans-serif"
             ))}
           </div>
 
+           <div className="nt-chart-body">
            {enabled && <div style={{marginBottom:12}}>
              <button disabled={busy} style={{...buttonStyle,width:"100%"}} onClick={() => { if (running) setStatus("Feed stopped"); setRunning(!running); }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
              <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection.</p>
@@ -979,65 +983,12 @@ fontFamily: "Arial, sans-serif"
             <p style={{ color: red }}>{chartError}</p>
           )}
 
-          {indicator && setup && (
-            <div style={{
-              border: "1px solid #243244",
-              borderRadius: 10,
-              padding: 12,
-              marginBottom: 12
-            }}>
-              <div style={{
-                color: green,
-                fontSize: 10,
-                letterSpacing: 2
-              }}>
-                NEXUS INTELLIGENCE • BETA
-              </div>
-
-              <h2 style={{
-                color: outlookColor,
-                margin: "8px 0"
-              }}>
-                {setup.direction === "BULLISH" ? "↗ " :
-                 setup.direction === "BEARISH" ? "↘ " : "→ "}
-                {setup.direction}
-              </h2>
-
-              <small style={{ color: muted }}>
-                Historical EMA momentum analysis
-              </small>
-            </div>
-          )}
-{indicator && setup && !showLevels && (
-  <div style={{
-    background: "#101822",
-    border: "1px solid #fbbf24",
-    borderRadius: 10,
-    padding: 14,
-    marginBottom: 12,
-    color: "#fbbf24"
-  }}>
-    <strong>NO QUALIFYING TRADE SETUP</strong>
-
-    <p style={{ fontSize: 13, marginBottom: 0 }}>
-      {!setup.fresh
-        ? "Market data is stale. Refresh market data."
-        : !setup.continuous
-        ? "Historical candles contain gaps. No scenario shown."
-        : setup.direction === "BEARISH"
-        ? "Downward momentum detected. No bullish setup."
-        : setup.direction === "NEUTRAL"
-        ? "No clear market direction detected."
-        : "Market conditions do not meet the indicator requirements."}
-    </p>
-  </div>
-)}
           {points.length > 1 && (
             <div className="nt-chart-area">
               <div className="nt-chart-tools"><button onClick={() => setZoom(z => Math.min(3,z+0.25))}>＋</button><button onClick={() => {setZoom(z => Math.max(1,z-0.25));setPan(0);}}>−</button><button onClick={() => {setZoom(1);setPan(0);}}>Reset view</button>{zoom > 1 && <input aria-label="Pan chart" type="range" min="0" max="100" value={pan} onChange={e=>setPan(Number(e.target.value))}/>}</div>
             <svg
-  viewBox={`${(showLevels ? 660 : 500)*(1-1/zoom)*pan/100} 0 ${(showLevels ? 660 : 500)/zoom} 265`}
-   onMouseMove={e=>{const r=e.currentTarget.getBoundingClientRect(); const x=((e.clientX-r.left)/r.width)*(showLevels?660:500)/zoom+(showLevels?660:500)*(1-1/zoom)*pan/100; setHover(points[Math.max(0,Math.min(points.length-1,Math.round((x-20)/candleWidth)))]);}} onMouseLeave={()=>setHover(null)}
+  viewBox={`${(showLevels ? 730 : 575)*(1-1/zoom)*pan/100} 0 ${(showLevels ? 730 : 575)/zoom} 265`} preserveAspectRatio="none"
+   onMouseMove={e=>{const r=e.currentTarget.getBoundingClientRect(); const x=((e.clientX-r.left)/r.width)*(showLevels?730:575)/zoom+(showLevels?730:575)*(1-1/zoom)*pan/100; setHover(points[Math.max(0,Math.min(points.length-1,Math.round((x-20)/candleWidth)))]);}} onMouseLeave={()=>setHover(null)}
   width="100%"
   style={{
     display: "block",
@@ -1061,6 +1012,8 @@ fontFamily: "Arial, sans-serif"
                 );
               })}
 
+              {zoom === 1 && Array.from({length:5},(_,i)=>{const v=min+(max-min)*i/4;return <text key={`price-${i}`} x={showLevels?665:498} y={getY(v)+3} fill={muted} fontSize="9">{formatPrice(v)}</text>;})}
+              {zoom === 1 && points.filter((_,i)=>i===0 || i===Math.floor(points.length/3) || i===Math.floor(points.length*2/3) || i===points.length-1).map(c=>{const i=points.indexOf(c);return <text key={`time-${c.time}`} x={20+i*candleWidth} y="245" fill={muted} fontSize="8" textAnchor={i===0?"start":"middle"}>{new Date(c.time*1000).toLocaleString(undefined,period==="minute"?{hour:"2-digit",minute:"2-digit"}:{month:"short",day:"numeric",...(period==="hour"?{hour:"2-digit"}:{})})}</text>;})}
               {showProjection && (
                 <rect
                   x="350"
@@ -1311,7 +1264,7 @@ fontFamily: "Arial, sans-serif"
 
               <text
                 x="15"
-                y="255"
+                y="263"
                 fill={muted}
                 fontSize="10"
               >
@@ -1323,6 +1276,59 @@ fontFamily: "Arial, sans-serif"
             </div>
           )}
 
+          {indicator && setup && (
+            <div className="nt-nexus-summary" style={{
+              border: "1px solid #243244",
+              borderRadius: 10,
+              padding: 12,
+              marginBottom: 12
+            }}>
+              <div style={{
+                color: green,
+                fontSize: 10,
+                letterSpacing: 2
+              }}>
+                NEXUS INTELLIGENCE • BETA
+              </div>
+
+              <h2 style={{
+                color: outlookColor,
+                margin: "8px 0"
+              }}>
+                {setup.direction === "BULLISH" ? "↗ " :
+                 setup.direction === "BEARISH" ? "↘ " : "→ "}
+                {setup.direction}
+              </h2>
+
+              <small style={{ color: muted }}>
+                Historical EMA momentum analysis
+              </small>
+            </div>
+          )}
+{indicator && setup && !showLevels && (
+  <div style={{
+    background: "#101822",
+    border: "1px solid #fbbf24",
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 12,
+    color: "#fbbf24"
+  }}>
+    <strong>NO QUALIFYING TRADE SETUP</strong>
+
+    <p style={{ fontSize: 13, marginBottom: 0 }}>
+      {!setup.fresh
+        ? "Market data is stale. Refresh market data."
+        : !setup.continuous
+        ? "Historical candles contain gaps. No scenario shown."
+        : setup.direction === "BEARISH"
+        ? "Downward momentum detected. No bullish setup."
+        : setup.direction === "NEUTRAL"
+        ? "No clear market direction detected."
+        : "Market conditions do not meet the indicator requirements."}
+    </p>
+  </div>
+)}
           {indicator && !busy && !setup && !chartError && (
             <p style={{ color: muted, fontSize: 12 }}>
               Insufficient completed candles for analysis.
@@ -1463,6 +1469,7 @@ fontFamily: "Arial, sans-serif"
             {updated && ` Retrieved: ${updated.toLocaleTimeString()}.`}
             {indicator && " Experimental rule-based indicator for research and simulated trading only. Not a trained AI forecast. Accuracy has not been validated."}
           </p>
+        </div>
         </div>
       )}
     </div>
@@ -2201,7 +2208,7 @@ if (highActivity === true) {
         </div>
 
        
-<div
+<div className="nt-brand"
   style={{
     display: "flex",
     alignItems: "center",
@@ -2297,7 +2304,7 @@ if (highActivity === true) {
 <div style={{
   display: activePage === "scanner" ? "block" : "none"
 }}>
-        <p style={{ color: theme.muted }}>
+        <p className="nt-intro" style={{ color: theme.muted }}>
           Live market research, momentum and risk analysis.
         </p>
 <InstallApp />
@@ -2309,7 +2316,7 @@ if (highActivity === true) {
   {usageError && <p role="alert" style={{color: "#ff7777"}}>{usageError}</p>}
   <button onClick={onUpgrade} style={{...buttonStyle, width: "100%", marginTop: 12}}>UPGRADE TO PRO — $10</button>
 </div>}
-        <div
+        <div className="nt-toolbar"
           style={{
             background: theme.panel,
             border: `1px solid ${theme.border}`,
@@ -2453,7 +2460,7 @@ aria-label="Search token name or address"
         )}
 
         {tokens.length > 0 && (
-          <div
+          <div className="nt-intel"
             style={{
               background: theme.panel,
               border: `1px solid ${theme.border}`,
@@ -2827,7 +2834,7 @@ aria-label="Search token name or address"
             <div className="nt-section-title">MARKET WATCH <small>{visibleTokens.length} pairs</small></div>
             <div className="nt-watch-tabs"><button aria-pressed={!watchOnly} onClick={()=>setWatchOnly(false)}>Results</button><button aria-pressed={watchOnly} onClick={()=>setWatchOnly(true)}>★ Saved ({watchIds.length})</button></div>
             <div className="nt-watch-label"><span>Token / pair</span><span>Price · 24h</span></div>
-            {displayedPairs.map(p=><div className={`nt-watch-row ${focusPair?.pairAddress===p.pairAddress?"active":""}`} key={p.pairAddress}><button className="nt-watch-star" aria-label="Toggle saved token" onClick={()=>toggleWatch(p)}>{watchIds.includes(p.pairAddress)?"★":"☆"}</button><button className="nt-watch-select" onClick={()=>setSelectedPair(p.pairAddress)}><span><strong>{p.baseToken?.symbol}</strong><small>{p.baseToken?.name} / {p.quoteToken?.symbol}</small></span><span><strong>{price(p.priceUsd)}</strong><small style={{color:p.priceChange?.h24==null?theme.muted:Number(p.priceChange.h24)>=0?theme.green:"#ff647c"}}>{change(p.priceChange?.h24)}</small></span></button></div>)}
+            {displayedPairs.map(p=><div className={`nt-watch-row ${focusPair?.pairAddress===p.pairAddress?"active":""}`} key={p.pairAddress}><button className="nt-watch-star" aria-label="Toggle saved token" onClick={()=>toggleWatch(p)}>{watchIds.includes(p.pairAddress)?"★":"☆"}</button><button className="nt-watch-select" onClick={()=>setSelectedPair(p.pairAddress)}><>{p.info?.imageUrl ? <img className="nt-token-logo" src={p.info.imageUrl} alt="" loading="lazy" /> : <span className="nt-token-logo" aria-hidden="true" style={{display:"grid",placeItems:"center"}}>{p.baseToken?.symbol?.slice(0,1)}</span>}<span className="nt-token-id"><strong>{p.baseToken?.symbol}</strong><small>{p.quoteToken?.symbol} · {p.dexId || "Unknown DEX"}</small><small title={p.pairAddress}>{p.pairAddress?.slice(0,4)}…{p.pairAddress?.slice(-4)}</small></span></><span><strong>{price(p.priceUsd)}</strong><small style={{color:p.priceChange?.h24==null?theme.muted:Number(p.priceChange.h24)>=0?theme.green:"#ff647c"}}>{change(p.priceChange?.h24)}</small></span></button></div>)}
             {!displayedPairs.length && <p className="nt-note">{watchOnly?"Saved pairs appear here when included in your current search or discovery results.":"Search or discover tokens to populate this list."}</p>}
             <p className="nt-note">Prices are snapshots from your last scan. Saved pair IDs stay on this device. Search/discovery limits still apply.</p>
           </aside>
@@ -3154,7 +3161,7 @@ aria-label="Search tokens for virtual portfolio"
       color: "#94a3b8",
       fontSize: 12,
     }}>
-      VERSION 1.0
+      VERSION 4.0
     </div>
   </div>
 
