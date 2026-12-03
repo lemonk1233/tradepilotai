@@ -1099,7 +1099,11 @@ fontFamily: "Arial, sans-serif"
              <button disabled={busy} style={{...buttonStyle,width:"100%"}} onClick={() => { if (running) setStatus("Feed stopped"); setRunning(!running); }}>{running ? "STOP LIVE FEED" : "START LIVE FEED"}</button>
              <p style={{color:muted,fontSize:12}}>{status}{lastUpdate && ` • Last received ${lastUpdate.toLocaleTimeString()}`} • Private beta. Live USD prices estimated using SOL/USD at connection. {running && retryCount > 0 && ` • Reconnect ${retryCount}/3`}</p>
            </div>}
-           <p style={{color:muted,fontSize:12}}>{historicalPoints.length ? (historySource === "Dexploit" ? "Dexploit history · estimated USD using current SOL/USD rate" : "GeckoTerminal historical USD") : "Historical data not loaded"}{latestLive ? " + Dexploit estimated USD live candles" : ""}</p>
+           <p style={{color:muted,fontSize:12}}>{historicalPoints.length ? (historySource === "DMND"
+  ? "DMND historical candles · estimated USD"
+  : historySource === "Dexploit"
+  ? "Dexploit history · estimated USD using current SOL/USD rate"
+  : "GeckoTerminal historical USD") : "Historical data not loaded"}{latestLive ? " + Dexploit estimated USD live candles" : ""}</p>
            {terminal && <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",fontSize:11,margin:"6px 0"}}>
              <button style={{...buttonStyle,padding:"5px 9px",fontSize:11}} aria-pressed={autoUpdate} onClick={()=>{setAutoUpdate(v=>!v);setSample(null);}}>AUTO-UPDATE {autoUpdate?"ON":"OFF"}</button>
              <span style={{color:activeSample?green:muted}}>{!autoUpdate?"Paused":liveActive?"Stream active":activeSample?`● ${pollStatus} · ${new Date(activeSample.receivedAt).toLocaleTimeString()}`:pollStatus}</span>
