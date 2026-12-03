@@ -611,8 +611,8 @@ function TokenChart({ pair, accessType, terminal = false }) {
   }, [historicalPoints,liveBars,enabled]);
   const latestLive = enabled ? liveBars[liveBars.length-1] : null;
   const activeSample = autoUpdate && !running && sample?.key === chartKey &&
-    clock - sample.receivedAt < 20000 &&
-    sample.time === Math.floor(clock / 1000 / bucketSeconds) * bucketSeconds ? sample : null;
+    Date.now() - sample.receivedAt < 20000 &&
+    sample.time === Math.floor(Date.now() / 1000 / bucketSeconds) * bucketSeconds ? sample : null;
   const points = React.useMemo(() => {
     if (!activeSample || !confirmedPoints.length) return confirmedPoints;
     const last = confirmedPoints.at(-1);
@@ -693,7 +693,7 @@ async function fetchChartWithRetry(url) {
   }
 }
       const response = await fetchChartWithRetry(
-        `https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pair.pairAddress)}/ohlcv/${timeframe}?aggregate=${timeframe === "minute" ? 5 : 1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`
+        `/api/chart-history?pair=${encodeURIComponent(pair.pairAddress)}&period=${timeframe}&aggregate=${timeframe === "minute" ? 5 : 1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`
       );
 
       if (!response.ok) {
@@ -736,7 +736,7 @@ async function fetchChartWithRetry(url) {
   React.useEffect(() => { if (terminal) loadChart("minute"); }, []);
   React.useEffect(() => {
     if (!terminal || !expanded || busy || chartError || !autoUpdate || running) return;
-    let stopped = false, timer, lastHistory = 0;
+    let stopped = false, timer, lastHistory = 0, historyBusy = false;
     const controller = new AbortController();
     setSample(null);
     setPollStatus("Waiting for price");
@@ -756,15 +756,15 @@ async function fetchChartWithRetry(url) {
         setClock(now);
         setSample(prev=>prev?.key===chartKey && prev.time===time ? {...prev,high:Math.max(prev.high,value),low:Math.min(prev.low,value),close:value,receivedAt:now} : {key:chartKey,time,open:value,high:value,low:value,close:value,receivedAt:now});
         setPollStatus("Price sampled");
-        if (now-lastHistory>=30000) {
-          lastHistory=now;
-          try {
-            const r=await fetch(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${encodeURIComponent(pair.pairAddress)}/ohlcv/${period}?aggregate=${period==="minute"?5:1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`,{cache:"no-store",signal:controller.signal});
+        if (!historyBusy && now-lastHistory>=30000) {
+          lastHistory=now; historyBusy=true;
+          void (async () => { try {
+            const r=await fetch(`/api/chart-history?pair=${encodeURIComponent(pair.pairAddress)}&period=${period}&aggregate=${period==="minute"?5:1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`,{cache:"no-store",signal:controller.signal});
             if (!r.ok) throw new Error("Historical refresh unavailable");
             const d=await r.json();
             const bars=(d.data?.attributes?.ohlcv_list||[]).map(c=>({time:Number(c[0]),open:Number(c[1]),high:Number(c[2]),low:Number(c[3]),close:Number(c[4]),volume:c[5]!=null&&Number.isFinite(Number(c[5]))&&Number(c[5])>=0?Number(c[5]):null})).filter(c=>[c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)&&c.low>0&&c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close)).sort((a,b)=>a.time-b.time);
             if (!stopped && bars.length>=2) {setPoints(bars);setUpdated(new Date());}
-          } catch {if(!stopped) setPollStatus("Price sampled · history refresh delayed");}
+          } catch {if(!stopped) setPollStatus("Price sampled · history refresh delayed");} finally {historyBusy=false;} })();
         }
       } catch {if(!stopped){setSample(null);setPollStatus("Price refresh unavailable · retrying");}}
       finally {if(!stopped) timer=setTimeout(tick,delay);}
@@ -911,7 +911,8 @@ const fresh = candleAge >= 0 && candleAge < seconds * 2;
       : muted;
 
   return (
-    <div className="nt-chart-component" style={{ marginBottom: 8 }}> 
+    <div className="nt-chart-component" style={{ marginBottom: 8 }}>
+      {terminal && <div style={{margin:"8px 0"}}><strong style={{fontSize:27}}>{price(latestLive?.close ?? activeSample?.close ?? pair.priceUsd)}</strong><div style={{fontSize:11,color:muted}}>{activeSample ? "Latest sampled USD price" : latestLive ? "Streamed estimated USD price" : "Last scanner price"}</div></div>} 
       {!terminal && <button
         disabled={busy}
         onClick={() =>
@@ -1844,7 +1845,7 @@ console.log("Candidates before candle screening:", discovered.length);
   for (const pair of discovered.slice(0, 5)) {
     try {
       const response = await fetch(
-        `https://api.geckoterminal.com/api/v2/networks/solana/pools/${pair.pairAddress}/ohlcv/minute?aggregate=5&limit=30&currency=usd&token=${pair.baseToken.address}`
+        `/api/chart-history?pair=${pair.pairAddress}&period=minute&aggregate=5&limit=30&currency=usd&token=${pair.baseToken.address}`
       );
 
       if (response.status === 429) break;
@@ -2390,9 +2391,7 @@ aria-label="Search token name or address"
                 </p>
 
                 <div className="nt-price-row"><button onClick={()=>toggleWatch(pair)} aria-label="Toggle watchlist">{watchIds.includes(pair.pairAddress) ? "★ Saved" : "☆ Watch"}</button><span style={{color:Number(pair.priceChange?.h24)>=0?theme.green:"#ff647c"}}>{change(pair.priceChange?.h24)} · 24h</span></div>
-                <h2 style={{ fontSize: 27 }}>
-                  {price(pair.priceUsd)}
-                </h2>
+                
 
                 <TokenChart key={pair.pairAddress} pair={pair} accessType={accessType} terminal />
                 <a
