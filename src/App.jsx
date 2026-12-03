@@ -614,10 +614,10 @@ function TokenChart({ pair, accessType, terminal = false }) {
     Date.now() - sample.receivedAt < 20000 &&
     sample.time === Math.floor(Date.now() / 1000 / bucketSeconds) * bucketSeconds ? sample : null;
   const points = React.useMemo(() => {
-    if (!activeSample || !confirmedPoints.length) return confirmedPoints;
+    if (!activeSample) return confirmedPoints;
     const last = confirmedPoints.at(-1);
-    if (last.time > activeSample.time) return confirmedPoints;
-    const base = last.time === activeSample.time ? last : null;
+    if (last && last.time > activeSample.time) return confirmedPoints;
+    const base = last?.time === activeSample.time ? last : null;
     const open = base?.open ?? activeSample.open;
     const bar = {time:activeSample.time, open, high:Math.max(base?.high ?? open,activeSample.high),
       low:Math.min(base?.low ?? open,activeSample.low), close:activeSample.close,
@@ -627,29 +627,17 @@ function TokenChart({ pair, accessType, terminal = false }) {
   const green = "#42e6a4";
   const red = "#ff647c";
   const muted = "#94a3b8";
-async function fetchChartWithRetry(url) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const response = await fetch(url, {
-  cache: "no-store"
-});
-
-      if (response.ok) return response;
-
-      if (response.status !== 429 && response.status < 500) {
-        return response;
-      }
-
-      throw new Error("Market data temporarily unavailable");
-    } catch (error) {
-      if (attempt === 2) throw error;
-
-      await new Promise(resolve =>
-        setTimeout(resolve, 3000 * (attempt + 1))
-      );
+  const historyCooldown = React.useRef(0);
+  async function fetchChartWithRetry(url) {
+    if (Date.now() < historyCooldown.current) throw new Error("Historical provider cooling down; automatic retry scheduled");
+    const response = await fetch(url, {cache:"no-store"});
+    if (response.status === 429) {
+      const retry = Number(response.headers.get("Retry-After"));
+      historyCooldown.current = Date.now() + Math.max(60000, Number.isFinite(retry) ? retry*1000 : 0);
+      throw new Error("Historical provider rate limited; automatic retry scheduled");
     }
+    return response;
   }
-}
   async function loadChart(timeframe) {
     setRunning(false);
     setLiveBars([]);
@@ -657,7 +645,7 @@ async function fetchChartWithRetry(url) {
     setPeriod(timeframe);
     setBusy(true);
     setChartError("");
-    setPoints([]);
+    if (timeframe !== period) setPoints([]);
 
     try {
       if (
@@ -735,8 +723,8 @@ async function fetchChartWithRetry(url) {
 
   React.useEffect(() => { if (terminal) loadChart("minute"); }, []);
   React.useEffect(() => {
-    if (!terminal || !expanded || busy || chartError || !autoUpdate || running) return;
-    let stopped = false, timer, lastHistory = 0, historyBusy = false;
+    if (!terminal || !expanded || busy || !autoUpdate || running) return;
+    let stopped = false, timer, lastHistory = Date.now(), historyBusy = false;
     const controller = new AbortController();
     setSample(null);
     setPollStatus("Waiting for price");
@@ -756,14 +744,15 @@ async function fetchChartWithRetry(url) {
         setClock(now);
         setSample(prev=>prev?.key===chartKey && prev.time===time ? {...prev,high:Math.max(prev.high,value),low:Math.min(prev.low,value),close:value,receivedAt:now} : {key:chartKey,time,open:value,high:value,low:value,close:value,receivedAt:now});
         setPollStatus("Price sampled");
-        if (!historyBusy && now-lastHistory>=30000) {
+        if (!historyBusy && now-lastHistory>=60000 && now>=historyCooldown.current) {
           lastHistory=now; historyBusy=true;
           void (async () => { try {
             const r=await fetch(`/api/chart-history?pair=${encodeURIComponent(pair.pairAddress)}&period=${period}&aggregate=${period==="minute"?5:1}&limit=48&currency=usd&token=${encodeURIComponent(pair.baseToken.address)}`,{cache:"no-store",signal:controller.signal});
+            if (r.status===429) { const retry=Number(r.headers.get("Retry-After")); historyCooldown.current=Date.now()+Math.max(60000,Number.isFinite(retry)?retry*1000:0); }
             if (!r.ok) throw new Error("Historical refresh unavailable");
             const d=await r.json();
             const bars=(d.data?.attributes?.ohlcv_list||[]).map(c=>({time:Number(c[0]),open:Number(c[1]),high:Number(c[2]),low:Number(c[3]),close:Number(c[4]),volume:c[5]!=null&&Number.isFinite(Number(c[5]))&&Number(c[5])>=0?Number(c[5]):null})).filter(c=>[c.time,c.open,c.high,c.low,c.close].every(Number.isFinite)&&c.low>0&&c.high>=Math.max(c.open,c.close)&&c.low<=Math.min(c.open,c.close)).sort((a,b)=>a.time-b.time);
-            if (!stopped && bars.length>=2) {setPoints(bars);setUpdated(new Date());}
+            if (!stopped && bars.length>=2) {setPoints(bars);setUpdated(new Date());setChartError("");}
           } catch {if(!stopped) setPollStatus("Price sampled · history refresh delayed");} finally {historyBusy=false;} })();
         }
       } catch {if(!stopped){setSample(null);setPollStatus("Price refresh unavailable · retrying");}}
@@ -771,7 +760,7 @@ async function fetchChartWithRetry(url) {
     }
     tick();
     return ()=>{stopped=true;clearTimeout(timer);controller.abort();};
-  }, [terminal,expanded,busy,chartError,autoUpdate,running,chartKey,bucketSeconds,pair.pairAddress,pair.baseToken.address,period]);
+  }, [terminal,expanded,busy,autoUpdate,running,chartKey,bucketSeconds,pair.pairAddress,pair.baseToken.address,period]);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0);
   const [hover, setHover] = useState(null);
@@ -1040,7 +1029,7 @@ fontFamily: "Arial, sans-serif"
            {terminal && <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",fontSize:11,margin:"6px 0"}}>
              <button style={{...buttonStyle,padding:"5px 9px",fontSize:11}} aria-pressed={autoUpdate} onClick={()=>{setAutoUpdate(v=>!v);setSample(null);}}>AUTO-UPDATE {autoUpdate?"ON":"OFF"}</button>
              <span style={{color:activeSample?green:muted}}>{!autoUpdate?"Paused":running?"Stream active":activeSample?`● ${pollStatus} · ${new Date(activeSample.receivedAt).toLocaleTimeString()}`:pollStatus}</span>
-             <span style={{color:muted}}>DexScreener snapshots ~5s; current candle estimated. Completed candles from GeckoTerminal.</span>
+             <span style={{color:muted}}>DexScreener snapshots ~5s; current candle estimated. History retries ~60s. Completed candles from GeckoTerminal.</span>
            </div>}
            {busy && <p>Loading market data...</p>}
 
@@ -1055,7 +1044,7 @@ fontFamily: "Arial, sans-serif"
             {setup && setup.fresh && setup.continuous && <div style={{display:"flex",flexWrap:"wrap",gap:8,marginTop:8}}>{setup.checks.map(([label,sign])=><span key={label} style={{fontSize:11,color:sign>0?green:sign<0?red:muted,background:"#080c12",padding:"5px 8px",borderRadius:4}}>{sign>0?"↑":sign<0?"↓":"—"} {label}</span>)}</div>}
             {setup && !setup.fresh && <p style={{color:"#fbbf24",fontSize:12}}>Refresh market data. Scenarios are hidden until completed candles are fresh.</p>}
           </div>}
-{points.length > 1 && (
+{points.length > 0 && (
             <div className="nt-chart-area">
               <div className="nt-chart-tools"><button aria-pressed={showAverages} onClick={()=>setShowAverages(v=>!v)} style={{color:showAverages?green:muted}}>EMA 9 / 21 {showAverages?"ON":"OFF"}</button><button onClick={() => setZoom(z => Math.min(3,z+0.25))}>＋</button><button onClick={() => {setZoom(z => Math.max(1,z-0.25));setPan(0);}}>−</button><button onClick={() => {setZoom(1);setPan(0);}}>Reset view</button>{zoom > 1 && <input aria-label="Pan chart" type="range" min="0" max="100" value={pan} onChange={e=>setPan(Number(e.target.value))}/>}</div>
             <svg
