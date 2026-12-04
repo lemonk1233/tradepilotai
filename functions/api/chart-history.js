@@ -266,13 +266,10 @@ export async function onRequestGet({ request, env }) {
 
   return reply(dmndData);
 } catch (e) {
-  return reply({
-    error: "DMND history unavailable",
-    providerStatus: e.status || null,
-    reason: e.status
-      ? "Provider rejected request"
-      : e.message
-  }, 502);
+  console.warn(
+    "DMND history unavailable",
+    e.status || e.message
+  );
 }
         const data = await cached(
           key("dexploit"),
