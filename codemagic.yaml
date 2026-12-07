@@ -1,0 +1,37 @@
+
+workflows:
+  ios-test:
+    name: TradePilot AI iOS Test
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+
+    environment:
+      node: 22
+      xcode: latest
+
+    scripts:
+      - name: Install dependencies
+        script: |
+          npm install
+          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/ios@8
+
+      - name: Prepare iOS application
+        script: |
+          mkdir -p dist
+          echo '<html><body><h1>TradePilot AI</h1></body></html>' > dist/index.html
+          npx cap init "TradePilot AI" "com.tradepilotai.app" --web-dir dist
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build iOS application
+        script: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build
+
+    artifacts:
+      - build/Build/Products/**/*.app
