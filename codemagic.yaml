@@ -5,9 +5,11 @@ workflows:
     max_build_duration: 30
     instance_type: mac_mini_m2
 
-    environment:
+        environment:
       node: 22
       xcode: latest
+      groups:
+        - ios_config
 
     scripts:
       - name: Install dependencies
