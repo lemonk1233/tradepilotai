@@ -3,10 +3,10 @@ import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
 import Login from "./Login";
 import Admin from "./Admin";
-import AccessGate from "./AccessGate";
+
 import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
-import InstallApp from "./InstallApp";
+
 const NEXUS_TERMINAL_CSS = `
 .nt-shell button {transition:background .15s,border-color .15s;}
 .nt-shell .nt-nav button {padding:10px 12px;font-size:12px;border-radius:6px;}
@@ -24,6 +24,7 @@ const NEXUS_TERMINAL_CSS = `
 .nt-shell .nt-chart-wrap{border:0!important;padding:5px!important;margin-top:4px!important;border-radius:3px!important;background:#0a0e15!important}.nt-chart-wrap>.nt-timeframes button,.nt-chart-wrap>button{background:transparent!important;border:0!important;color:#94a3b8!important;box-shadow:none!important}.nt-chart-wrap>.nt-timeframes button[style*="rgb(23, 77, 59)"],.nt-chart-wrap>button[aria-pressed=true]{color:#42e6a4!important}.nt-chart-area svg{aspect-ratio:1.85!important;min-height:250px;max-height:61vh}.nt-chart-tools button{border:0;background:transparent;padding:5px 8px}.nt-chart-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:10px;color:#94a3b8;padding:5px 8px}.nt-quick-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0}.nt-quick-stats>div{background:#101822;padding:9px;border-radius:3px;min-width:0}.nt-quick-stats small{display:block;color:#94a3b8;font-size:11px;margin-bottom:4px}.nt-quick-stats strong{font-size:14px;overflow-wrap:anywhere}.nt-focus{padding:10px!important}.nt-main,.nt-watch{border-radius:4px!important}.nt-shell .nt-nav button{padding:8px!important;border-radius:4px!important}.nt-shell .nt-brand{margin:4px 0!important}.nt-focus>p{font-size:10px!important}.nt-chart-wrap>.nt-timeframes{flex:0 1 auto!important}.nt-chart-wrap>.nt-timeframes button{white-space:nowrap}.nt-chart-wrap .nt-chart-body{width:100%}.nt-chart-area{background:#0a0e15}.nt-chart-wrap .nt-nexus-summary{border-radius:4px!important}@media(max-width:850px){.nt-chart-area svg{min-height:190px;max-height:none}.nt-quick-stats strong{font-size:11px}.nt-chart-wrap>.nt-timeframes{flex:1 1 100%!important}}
 `;
 const API = "https://api.dexscreener.com";
+const BACKEND = "https://tradepilotai.pages.dev";
 
 const theme = {
   background: "#080c12",
@@ -431,7 +432,7 @@ function TokenChart({ pair, accessType, terminal = false }) {
   const [streamFresh, setStreamFresh] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
 const enabled =
-  expanded &&
+  false && expanded &&
   period === "minute" &&
   accessType === "admin" &&
   [
@@ -682,6 +683,7 @@ const enabled =
   const muted = "#94a3b8";
   const historyCooldown = React.useRef(0);
   async function historyFetch(url, options = {}) {
+    url = new URL(url, BACKEND).href;
     if (accessType === "admin" && window.location.hostname === "nexus-terminal.tradepilotai.pages.dev") {
       const { data } = await supabase.auth.getSession();
       if (data.session?.access_token) {
@@ -1130,7 +1132,7 @@ fontFamily: "Arial, sans-serif"
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:8}}>
         {[["SIMULATED BUY / ENTRY",`${formatPrice(paperSetup.entryLow)} – ${formatPrice(paperSetup.entryHigh)}`,green],["SIMULATED SELL / TAKE PROFIT",formatPrice(paperSetup.target),"#60a5fa"],["SIMULATED STOP LOSS",formatPrice(paperSetup.stop),red],["REWARD / RISK",`${paperRR.toFixed(2)} : 1`,muted]].map(([label,value,color])=><div key={label} style={{padding:10,background:"#080c12",border:`1px solid ${color}`,borderRadius:5}}><small style={{color,fontSize:10}}>{label}</small><div style={{color,fontWeight:700,fontSize:14,marginTop:5,overflowWrap:"anywhere"}}>{value}</div></div>)}
       </div>
-      <p style={{fontSize:11,color:muted}}>Illustrative ATR rules; ratio uses entry midpoint, excludes fees and slippage. Recalculates from completed candle data, not an active order. Stops are not guaranteed. {historySource === "Dexploit" || liveBars.length > 0 ? "USD levels are estimates." : "USD levels use available historical data."} No real trades placed.</p>
+      <p style={{fontSize:11,color:muted}}>Illustrative ATR rules; ratio uses entry midpoint, excludes fees and slippage. Recalculates from completed candle data, not an active order. Stops are not guaranteed. {historySource === "DMND" || historySource === "Dexploit" || liveBars.length > 0 ? "USD levels are estimates." : "USD levels use available historical data."} No real trades placed.</p>
     </> : <p style={{fontSize:12,color:muted}}>Simulation unavailable: requires fresh, continuous completed candles, bullish historical momentum, valid positive levels and sufficient reported liquidity.</p>}
   </>}
 </div>}
@@ -1387,13 +1389,13 @@ function Dashboard({ userId, accessType, isPro, onUpgrade }) {
       return false;
     }
     setUsage(data);
-    setUsageError(data.allowed ? "" : "Weekly limit reached. Upgrade to Pro or wait until Monday UTC.");
+    setUsageError(data.allowed ? "" : "Weekly limit reached. Allowance resets Monday UTC.");
     return data.allowed;
   }
   function LockedFeature({ name }) {
     return <div style={{ background: theme.panel, border: `1px solid ${theme.border}`, padding: 16, borderRadius: 12, margin: "12px 0" }}>
-      <strong style={{color: theme.muted}}>🔒 {name} — PRO</strong>
-      <button style={{...buttonStyle, width: "100%", marginTop: 12}} onClick={onUpgrade}>UPGRADE TO PRO</button>
+      <strong style={{color: theme.muted}}>{name} is not available for this account.</strong>
+
     </div>;
   }
   const [activePage, setActivePage] = useState("scanner");
@@ -1751,7 +1753,7 @@ React.useEffect(() => {
   }
 
 async function discoverTokens(highActivity = false) {
-  if (highActivity && !isPro) { onUpgrade(); return; }
+  if (highActivity) return;
   if (requestBusy.current) return;
   requestBusy.current = true;
   setLoading(true);
@@ -2157,7 +2159,7 @@ if (highActivity === true) {
     MARKET SCANNER
   </button>
 
-  <button
+  {isPro && <button
     style={{
       ...buttonStyle,
       flex: 1,
@@ -2167,19 +2169,9 @@ if (highActivity === true) {
     onClick={() => setActivePage("portfolio")}
   >
        {isPro ? "VIRTUAL PORTFOLIO" : "🔒 VIRTUAL PORTFOLIO"}
-  </button>
+  </button>}
 
-  <button
-    style={{
-      ...buttonStyle,
-      flex: 1,
-      background: activePage === "assistant"
-        ? "#174d3b" : "#101822"
-    }}
-    onClick={() => setActivePage("assistant")}
-  >
-    {isPro ? "✦ AI ASSISTANT" : "🔒 AI ASSISTANT"}
-  </button>
+  
 </div>
 <div style={{
   display: activePage === "scanner" ? "block" : "none"
@@ -2187,14 +2179,14 @@ if (highActivity === true) {
         <p className="nt-intro" style={{ color: theme.muted }}>
           Live market research, momentum and risk analysis.
         </p>
-<InstallApp />
+
 {!isPro && <div className="nt-usage" style={{background: theme.panel, border: `1px solid ${theme.border}`, padding: 16, borderRadius: 12, marginTop: 12}}>
   <strong style={{color: theme.green}}>FREE PLAN</strong>
   <p>Token searches: {usage ? `${usage.searches_remaining}/10 left` : "Checking…"}</p>
   <p>AI discoveries: {usage ? `${usage.discoveries_remaining}/15 left` : "Checking…"}</p>
   <small style={{color: theme.muted}}>Resets Monday, midnight UTC. Each submitted search or discovery counts, even if market data is unavailable.</small>
   {usageError && <p role="alert" style={{color: "#ff7777"}}>{usageError}</p>}
-  <button onClick={onUpgrade} style={{...buttonStyle, width: "100%", marginTop: 12}}>UPGRADE TO PRO — $10</button>
+
 </div>}
         <div className="nt-toolbar"
           style={{
@@ -2255,22 +2247,7 @@ aria-label="Search token name or address"
     : "✦ AI TOKEN DISCOVERY"}
 </button>
 
-<button
-  onClick={() => discoverTokens(true)}
-  disabled={loading}
-  style={{
-    ...buttonStyle,
-    width: "100%",
-    marginTop: 10,
-    background: "#302710",
-    color: "#facc15",
-    border: "1px solid #eab308",
-  }}
->
-  {loading
-    ? "RETRIEVING MARKET DATA..."
-    : isPro ? "⚡ HIGH ACTIVITY DISCOVERY" : "🔒 HIGH ACTIVITY DISCOVERY — PRO"}
-</button>
+
 
           <p
             style={{
@@ -2518,7 +2495,7 @@ aria-label="Search token name or address"
 >
   COPY TOKEN ADDRESS
 </button>
-<button
+{isPro && <button
   onClick={() => {
     if (!isPro) { onUpgrade(); return; }
     setPortfolioQuery(pair.baseToken.address);
@@ -2532,7 +2509,7 @@ aria-label="Search token name or address"
   }}
 >
   {isPro ? "EXPLORE IN VIRTUAL PORTFOLIO" : "🔒 EXPLORE IN VIRTUAL PORTFOLIO"}
-</button>
+</button>}
 <MarketOutlook pair={pair} />
 {isPro ? <RugPullDetector pair={pair} /> : <LockedFeature name="Rug pull risk detector" />}
                 <div
@@ -3077,13 +3054,13 @@ export default function App() {
   const [accessType, setAccessType] = useState(null);
 const [accessRefresh, setAccessRefresh] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
-  const [showUpgrade, setShowUpgrade] = useState(false);
+
 
   React.useEffect(() => {
     let cancelled = false;
     setAccessType(null);
     setShowAdmin(false);
-    setShowUpgrade(false);
+
   
     if (!session?.user?.id) return;
   
@@ -3168,15 +3145,7 @@ if (!isPro && accessType !== "none") {
     <button style={buttonStyle} onClick={() => supabase.auth.signOut()}>LOG OUT</button>
   </div>;
 }
-if (!isPro && showUpgrade) {
-  return (
-    <>
-      <button style={{...buttonStyle, margin: 12}} onClick={() => setShowUpgrade(false)}>← BACK TO FREE PLAN</button>
-      <AccessGate onRefresh={() => setAccessRefresh(prev => prev + 1)} />
-    </>
-  );
-}
-  if (accessType === "admin" && showAdmin) {
+  if (false && accessType === "admin" && showAdmin) {
     return (
       <Admin onBack={() => setShowAdmin(false)} />
     );
@@ -3207,7 +3176,7 @@ if (!isPro && showUpgrade) {
         >
           LOG OUT
         </button>
-        {accessType === "admin" && (
+        {false && accessType === "admin" && (
   <button
     onClick={() => setShowAdmin(true)}
     style={{
@@ -3230,7 +3199,7 @@ if (!isPro && showUpgrade) {
   userId={session.user.id}
   accessType={accessType}
   isPro={isPro}
-  onUpgrade={() => setShowUpgrade(true)}
+  onUpgrade={() => {}}
 />
     </>
   );
