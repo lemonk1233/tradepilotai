@@ -22,6 +22,7 @@ workflows:
           npm run build
           npx cap init "TradePilot AI" "com.tradepilotai.app" --web-dir dist
           npx cap add ios
+          node -e 'const fs=require("fs");const p="capacitor.config.json";const c=JSON.parse(fs.readFileSync(p));c.ios={...c.ios,contentInset:"always"};fs.writeFileSync(p,JSON.stringify(c,null,2))'
           npx cap sync ios
 
       - name: Build iOS application
