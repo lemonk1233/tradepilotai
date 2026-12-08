@@ -14,7 +14,7 @@ export async function onRequest(context) {
   const headers = {
     "Access-Control-Allow-Origin": "capacitor://localhost",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Expose-Headers": "Retry-After"
   };
 
