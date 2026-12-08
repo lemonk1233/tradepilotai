@@ -8,6 +8,39 @@ import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
 
 const NEXUS_TERMINAL_CSS = `
+
+html, body, #root {
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  overflow-x: hidden;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+@media (max-width: 600px) {
+  .nt-shell {
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 12px !important;
+  }
+
+  .nt-workspace,
+  .nt-main,
+  .nt-chart-wrap,
+  .nt-chart-body,
+  .nt-chart-area {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  input {
+    font-size: 16px !important;
+  }
+}
+
 .nt-shell button {transition:background .15s,border-color .15s;}
 .nt-shell .nt-nav button {padding:10px 12px;font-size:12px;border-radius:6px;}
 .nt-usage {display:flex;align-items:center;gap:14px;flex-wrap:wrap;}
