@@ -682,13 +682,36 @@ const enabled =
   const red = "#ff647c";
   const muted = "#94a3b8";
   const historyCooldown = React.useRef(0);
-  async function historyFetch(url, options = {}) {
-    url = new URL(url, BACKEND).href;
-    if (accessType === "admin" && window.location.hostname === "nexus-terminal.tradepilotai.pages.dev") {
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.access_token) {
-        return fetch(url, {...options, headers: {Authorization: `Bearer ${data.session.access_token}`}});
-      }
+  
+async function historyFetch(url, options = {}) {
+  url = new URL(url, BACKEND).href;
+
+  const target = new URL(url);
+
+  if (
+    accessType === "admin" &&
+    target.origin === "https://nexus-terminal.tradepilotai.pages.dev" &&
+    target.pathname === "/api/chart-history"
+  ) {
+    const { data } = await supabase.auth.getSession();
+
+    if (data.session?.access_token) {
+      const headers = new Headers(options.headers);
+      headers.set(
+        "Authorization",
+        `Bearer ${data.session.access_token}`
+      );
+
+      return fetch(url, {
+        ...options,
+        headers
+      });
+    }
+  }
+
+  return fetch(url, options);
+}
+
     }
     return fetch(url, options);
   }
