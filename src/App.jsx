@@ -745,9 +745,7 @@ async function historyFetch(url, options = {}) {
   return fetch(url, options);
 }
 
-    }
-    return fetch(url, options);
-  }
+    
   async function fetchChartWithRetry(url) {
     if (Date.now() < historyCooldown.current) throw new Error("Historical provider cooling down; automatic retry scheduled");
     const response = await historyFetch(url, {cache:"no-store"});
