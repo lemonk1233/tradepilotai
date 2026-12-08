@@ -68,7 +68,7 @@ async function isPreviewAdmin(request, env) {
 
   if (
     !auth.startsWith("Bearer ") ||
-    !env.DEXPLOIT_API_KEY
+    !env.DMND_API_KEY && !env.DEXPLOIT_API_KEY
   ) return false;
 
   const client = createClient(
