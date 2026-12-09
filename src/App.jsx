@@ -722,7 +722,7 @@ async function historyFetch(url, options = {}) {
   const target = new URL(url);
 
   if (
-    accessType === "admin" &&
+    
     target.origin === "https://nexus-terminal.tradepilotai.pages.dev" &&
     target.pathname === "/api/chart-history"
   ) {
