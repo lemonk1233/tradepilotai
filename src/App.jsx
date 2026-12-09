@@ -8,6 +8,12 @@ import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
 
 const NEXUS_TERMINAL_CSS = `
+@supports (padding: env(safe-area-inset-top)) {
+  #root {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
 
 html, body, #root {
   width: 100%;
