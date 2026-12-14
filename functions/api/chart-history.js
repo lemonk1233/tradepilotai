@@ -254,7 +254,16 @@ export async function onRequestGet({ request, env }) {
 
   if (token !== SOL) {
     try {
-      if (await isPreviewAdmin(request, env)) {
+      const isAdmin = await isPreviewAdmin(request, env);
+
+console.log("CHART DIAGNOSTIC", {
+  isAdmin,
+  hasAuth: request.headers.has("Authorization"),
+  dmndConfigured: !!env.DMND_API_KEY,
+  dexploitConfigured: !!env.DEXPLOIT_API_KEY
+});
+
+if (isAdmin) {
         try {
   const dmndData = await cached(
     key("dmnd-v50"),
