@@ -88,7 +88,14 @@ async function isPreviewAdmin(request, env) {
   const { data, error } =
     await client.auth.getUser(auth.slice(7));
 
-  if (error || !data?.user) return false;
+  if (error || !data?.user) {
+  console.log("AUTH CHECK FAILED", {
+    code: error?.code || null,
+    status: error?.status || null,
+    hasUser: !!data?.user
+  });
+  return false;
+}
 
   const result = await client
     .from("user_access")
@@ -96,10 +103,16 @@ async function isPreviewAdmin(request, env) {
     .eq("user_id", data.user.id)
     .maybeSingle();
 
-  return (
-    !result.error &&
-    result.data?.access_type === "admin"
-  );
+  console.log("ROLE CHECK", {
+  errorCode: result.error?.code || null,
+  foundRow: !!result.data,
+  accessType: result.data?.access_type || null
+});
+
+return (
+  !result.error &&
+  result.data?.access_type === "admin"
+);
 }
 
 async function dexploit(
