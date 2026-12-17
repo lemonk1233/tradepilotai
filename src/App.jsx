@@ -7,6 +7,7 @@ import AccessGate from "./AccessGate";
 import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
 import InstallApp from "./InstallApp";
+import TradingCoach from "./TradingCoach";
 const API = "https://api.dexscreener.com";
 
 const theme = {
@@ -3168,6 +3169,32 @@ export default function App() {
   const [accessType, setAccessType] = useState(null);
 const [accessRefresh, setAccessRefresh] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showCoach, setShowCoach] = useState(false);
+
+const coachPreview =
+  window.location.hostname ===
+  "nexus-coach-v1.tradepilotai.pages.dev";
+
+const coachProduction =
+  window.location.hostname ===
+  "tradepilotai.pages.dev";
+
+const coachPublicEnabled =
+  coachProduction &&
+  import.meta.env.VITE_ENABLE_PUBLIC_TRADING_COACH === "true";
+
+const canUseCoach =
+  (
+    accessType === "admin" &&
+    (coachPreview || coachProduction)
+  ) ||
+  (
+    coachPublicEnabled &&
+    ["paid", "free"].includes(accessType)
+  );
+
+const coachVisible =
+  canUseCoach || coachPublicEnabled;
   const [showUpgrade, setShowUpgrade] = useState(false);
 
   React.useEffect(() => {
@@ -3175,6 +3202,7 @@ const [accessRefresh, setAccessRefresh] = useState(0);
     setAccessType(null);
     setShowAdmin(false);
     setShowUpgrade(false);
+    setShowCoach(false);
   
     if (!session?.user?.id) return;
   
@@ -3267,6 +3295,11 @@ if (!isPro && showUpgrade) {
     </>
   );
 }
+  if (canUseCoach && showCoach) {
+  return (
+    <TradingCoach onBack={() => setShowCoach(false)} />
+  );
+}
   if (accessType === "admin" && showAdmin) {
     return (
       <Admin onBack={() => setShowAdmin(false)} />
@@ -3298,6 +3331,22 @@ if (!isPro && showUpgrade) {
         >
           LOG OUT
         </button>
+      {coachVisible && (
+  <button
+    style={{ ...buttonStyle, marginLeft: 12 }}
+    onClick={() => {
+      if (canUseCoach) {
+        setShowCoach(true);
+      } else {
+        setShowUpgrade(true);
+      }
+    }}
+  >
+    {canUseCoach
+      ? "AI TRADING COACH"
+      : "🔒 AI TRADING COACH"}
+  </button>
+)}
         {accessType === "admin" && (
   <button
     onClick={() => setShowAdmin(true)}
