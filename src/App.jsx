@@ -3171,10 +3171,30 @@ const [accessRefresh, setAccessRefresh] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
   const [showCoach, setShowCoach] = useState(false);
 
-const canUseCoach =
-  accessType === "admin" &&
+const coachPreview =
   window.location.hostname ===
   "nexus-coach-v1.tradepilotai.pages.dev";
+
+const coachProduction =
+  window.location.hostname ===
+  "tradepilotai.pages.dev";
+
+const coachPublicEnabled =
+  coachProduction &&
+  import.meta.env.VITE_ENABLE_PUBLIC_TRADING_COACH === "true";
+
+const canUseCoach =
+  (
+    accessType === "admin" &&
+    (coachPreview || coachProduction)
+  ) ||
+  (
+    coachPublicEnabled &&
+    ["paid", "free"].includes(accessType)
+  );
+
+const coachVisible =
+  canUseCoach || coachPublicEnabled;
   const [showUpgrade, setShowUpgrade] = useState(false);
 
   React.useEffect(() => {
@@ -3311,12 +3331,20 @@ if (!isPro && showUpgrade) {
         >
           LOG OUT
         </button>
-        {canUseCoach && (
+      {coachVisible && (
   <button
     style={{ ...buttonStyle, marginLeft: 12 }}
-    onClick={() => setShowCoach(true)}
+    onClick={() => {
+      if (canUseCoach) {
+        setShowCoach(true);
+      } else {
+        setShowUpgrade(true);
+      }
+    }}
   >
-    AI TRADING COACH
+    {canUseCoach
+      ? "AI TRADING COACH"
+      : "🔒 AI TRADING COACH"}
   </button>
 )}
         {accessType === "admin" && (
