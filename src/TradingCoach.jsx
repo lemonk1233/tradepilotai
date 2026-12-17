@@ -114,6 +114,7 @@ export default function TradingCoach({ onBack }) {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [usage, setUsage] = useState(null);
 
   async function upload(event) {
     const files = Array.from(event.target.files || []);
@@ -181,7 +182,9 @@ export default function TradingCoach({ onBack }) {
       if (!response.ok) {
         throw new Error(result.error || "Analysis unavailable.");
       }
-
+if (result.usage) {
+  setUsage(result.usage);
+}
       setMessages(previous => [
         ...previous,
         { role: "user", content: text },
@@ -237,6 +240,15 @@ export default function TradingCoach({ onBack }) {
 
         <div style={panel}>
           <h3>Trading session</h3>
+          {usage && (
+  <div style={{
+    color: "#42e6a4",
+    fontSize: 13,
+    marginBottom: 16
+  }}>
+    {usage.remaining} of {usage.limit} AI messages remaining this week
+  </div>
+)}
 
           <label style={{
             display: "block",
