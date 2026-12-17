@@ -318,7 +318,7 @@ if (result.usage) {
           </div>
 
           <p style={{ color: "#94a3b8", fontSize: 12 }}>
-            Hide account numbers and private details before uploading.
+            Screenshots and conversation messages are sent to Cloudflare Workers AI for analysis. TradePilot does not save your screenshots or conversation as a permanent journal. Usage counts are stored. Remove sensitive account information before submitting.
           </p>
 
           {!messages.length && (
