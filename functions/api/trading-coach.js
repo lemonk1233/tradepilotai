@@ -67,12 +67,17 @@ export async function onRequestPost({ request, env }) {
     });
 
   try {
-    if (
-      new URL(request.url).hostname !==
-      "nexus-coach-v1.tradepilotai.pages.dev"
-    ) {
-      return reply({ error: "Preview only" }, 403);
-    }
+    const host = new URL(request.url).hostname;
+
+const isPreview =
+  host === "nexus-coach-v1.tradepilotai.pages.dev";
+
+const isProduction =
+  host === "tradepilotai.pages.dev";
+
+if (!isPreview && !isProduction) {
+  return reply({ error: "Unavailable" }, 403);
+}
 
     const auth =
       request.headers.get("Authorization") || "";
@@ -108,12 +113,24 @@ export async function onRequestPost({ request, env }) {
       .eq("user_id", data.user.id)
       .maybeSingle();
 
-    if (
-      access.error ||
-      access.data?.access_type !== "admin"
-    ) {
-      return reply({ error: "Private beta only" }, 403);
-    }
+const role = access.data?.access_type;
+
+const publicEnabled =
+  isProduction &&
+  env.VITE_ENABLE_PUBLIC_TRADING_COACH === "true";
+
+const coachAllowed =
+  role === "admin" ||
+  (
+    publicEnabled &&
+    ["paid", "free"].includes(role)
+  );
+
+if (access.error || !coachAllowed) {
+  return reply({
+    error: "Trading Coach premium access required"
+  }, 403);
+}
 
     if (!env.AI) {
       return reply({ error: "AI binding unavailable" }, 503);
