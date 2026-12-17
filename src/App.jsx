@@ -1,3 +1,4 @@
+// Nexus Trading Coach public release
 import React, { useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase } from "./supabase";
