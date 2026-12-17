@@ -7,6 +7,7 @@ import AccessGate from "./AccessGate";
 import ResearchAssistant from "./ResearchAssistant";
 import { loadPortfolio, savePortfolio } from "./portfolio";
 import InstallApp from "./InstallApp";
+import TradingCoach from "./TradingCoach";
 const API = "https://api.dexscreener.com";
 
 const theme = {
@@ -3168,6 +3169,12 @@ export default function App() {
   const [accessType, setAccessType] = useState(null);
 const [accessRefresh, setAccessRefresh] = useState(0);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [showCoach, setShowCoach] = useState(false);
+
+const canUseCoach =
+  accessType === "admin" &&
+  window.location.hostname ===
+  "nexus-coach-v1.tradepilotai.pages.dev";
   const [showUpgrade, setShowUpgrade] = useState(false);
 
   React.useEffect(() => {
@@ -3175,6 +3182,7 @@ const [accessRefresh, setAccessRefresh] = useState(0);
     setAccessType(null);
     setShowAdmin(false);
     setShowUpgrade(false);
+    setShowCoach(false);
   
     if (!session?.user?.id) return;
   
@@ -3267,6 +3275,11 @@ if (!isPro && showUpgrade) {
     </>
   );
 }
+  if (canUseCoach && showCoach) {
+  return (
+    <TradingCoach onBack={() => setShowCoach(false)} />
+  );
+}
   if (accessType === "admin" && showAdmin) {
     return (
       <Admin onBack={() => setShowAdmin(false)} />
@@ -3298,6 +3311,14 @@ if (!isPro && showUpgrade) {
         >
           LOG OUT
         </button>
+        {canUseCoach && (
+  <button
+    style={{ ...buttonStyle, marginLeft: 12 }}
+    onClick={() => setShowCoach(true)}
+  >
+    AI TRADING COACH
+  </button>
+)}
         {accessType === "admin" && (
   <button
     onClick={() => setShowAdmin(true)}
