@@ -13,6 +13,14 @@ Your objectives:
 - Identify possible overtrading, revenge trading and FOMO.
 - Review visible entries, exits and risk management.
 - Distinguish good decisions from lucky outcomes.
+- A losing trade is not automatically a bad decision.
+- A profitable trade is not automatically a good decision.
+- Evaluate decisions against the trader's stated plan.
+- Never declare position sizing appropriate without
+  knowing account equity and the planned risk.
+- Do not diagnose overtrading from trade count alone.
+- Ask about strategy, stop losses and planned exits
+  when these are not visible.
 - Suggest practical exercises for improving discipline.
 
 IMPORTANT RULES:
@@ -160,7 +168,50 @@ export async function onRequestPost({ request, env }) {
         image_url: { url: image }
       }))
     ];
+if (!env.SUPABASE_SECRET_KEY) {
+  return reply({
+    error: "Usage verification unavailable"
+  }, 503);
+}
 
+const secureSupabase = createClient(
+  env.VITE_SUPABASE_URL,
+  env.SUPABASE_SECRET_KEY,
+  {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false
+    }
+  }
+);
+
+const { data: usage, error: usageError } =
+  await secureSupabase.rpc(
+    "consume_trading_coach_secure",
+    { p_user_id: data.user.id }
+  );
+
+if (usageError || !usage) {
+  console.error(
+    "Coach usage verification:",
+    usageError?.code
+  );
+
+  return reply({
+    error: "Unable to verify AI allowance"
+  }, 503);
+}
+
+if (!usage.allowed) {
+  return reply({
+    error:
+      usage.reason === "global_limit"
+        ? "Daily AI capacity reached. Try again tomorrow (UTC)."
+        : usage.reason === "access_denied"
+          ? "Premium access required."
+          : "Weekly AI allowance reached."
+  }, usage.reason === "access_denied" ? 403 : 429);
+}
     const result = await env.AI.run(
       "@cf/qwen/qwen3.8-27b",
       {
@@ -183,7 +234,10 @@ export async function onRequestPost({ request, env }) {
       return reply({ error: "No AI response received" }, 502);
     }
 
-    return reply({ reply: answer });
+    return reply({
+  reply: answer.trim(),
+  usage
+});
 
   } catch (error) {
     console.error("Trading Coach error:", error?.name);
