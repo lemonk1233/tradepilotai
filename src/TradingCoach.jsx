@@ -65,7 +65,48 @@ async function prepareImage(file) {
     URL.revokeObjectURL(url);
   }
 }
+function CoachResponse({ content }) {
+  function formatBold(text) {
+    return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+      part.startsWith("**") && part.endsWith("**")
+        ? <strong key={i}>{part.slice(2, -2)}</strong>
+        : part
+    );
+  }
 
+  return (
+    <div style={{ marginTop: 12 }}>
+      {content.trim().split(/\r?\n/).map((line, i) => {
+        const text = line.trim();
+
+        if (!text) {
+          return <div key={i} style={{ height: 8 }} />;
+        }
+
+        if (/^#{1,6}\s/.test(text)) {
+          return (
+            <h3 key={i} style={{
+              color: "#42e6a4",
+              fontSize: 18,
+              margin: "18px 0 8px"
+            }}>
+              {formatBold(text.replace(/^#+\s*/, ""))}
+            </h3>
+          );
+        }
+
+        return (
+          <div key={i} style={{
+            marginBottom: 6,
+            lineHeight: 1.7
+          }}>
+            {formatBold(text.replace(/^[-*]\s+/, "• "))}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 export default function TradingCoach({ onBack }) {
   const [images, setImages] = useState([]);
   const [messages, setMessages] = useState([]);
@@ -122,6 +163,7 @@ export default function TradingCoach({ onBack }) {
       }
 
       const response = await fetch("/api/trading-coach", {
+        signal: AbortSignal.timeout(120000),
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -305,8 +347,7 @@ export default function TradingCoach({ onBack }) {
               <strong style={{ color: "#42e6a4" }}>
                 {message.role === "assistant" ? "NEXUS" : "YOU"}
               </strong>
-              {"\n\n"}
-              {message.content}
+              <CoachResponse content={message.content} />
             </div>
           ))}
 
